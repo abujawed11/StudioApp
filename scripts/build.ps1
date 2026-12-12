@@ -17,6 +17,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
+# A terminal opened before these user variables were set does not see them. Load them from the
+# user scope so vcpkg uses the same download and binary cache folders as Visual Studio (ADR-008).
+foreach ($name in 'Qt6_ROOT', 'VCPKG_DOWNLOADS', 'VCPKG_DEFAULT_BINARY_CACHE') {
+    if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
+        $value = [Environment]::GetEnvironmentVariable($name, 'User')
+        if ($value) { [Environment]::SetEnvironmentVariable($name, $value, 'Process') }
+    }
+}
+
 if (-not $env:VSCMD_VER) {
     $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
     $vsPath = & (Join-Path $installer 'vswhere.exe') -latest -prerelease -products * `

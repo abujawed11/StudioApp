@@ -74,7 +74,7 @@ ourselves. Keep the scope small (Phase 8: fades and cross-dissolve first).
 
 ## ADR-004 — FFmpeg build source and licensing policy
 
-**Status:** Accepted as policy. The concrete build source is chosen in Phase 2.
+**Status:** Accepted. Concrete source chosen 2026-12-12 (Phase 2), see "Selected build" below.
 
 **Decision.**
 - The application uses the FFmpeg **libraries** (avformat, avcodec, avutil, swscale, swresample;
@@ -91,6 +91,24 @@ ourselves. Keep the scope small (Phase 8: fades and cross-dissolve first).
 
 **Consequences.** Some encoders will be missing from development builds. That is shown honestly in the UI.
 Codec patent and distribution questions stay open until before public release (plan §3).
+
+**Selected build (2026-12-12).** vcpkg port `ffmpeg` **9.1, port-version 3**, at registry baseline `db20020a`,
+dynamic `x64-windows`, `"default-features": false`, with these features:
+
+| Feature | configure effect (from the port's portfile.cmake) | License |
+|---|---|---|
+| avcodec, avformat, swresample, swscale | `--enable-<lib>` | LGPL-2.1+ |
+| nvcodec | `--enable-cuda --enable-nvenc --enable-nvdec --enable-cuvid --enable-ffnvcodec`. The NVIDIA driver is loaded at runtime; no CUDA SDK is needed | ffnvcodec headers: MIT |
+| qsv | `--enable-libvpl` (h264_qsv encoder and decoder) | libvpl: MIT |
+| amf | `--enable-amf` | AMF headers: MIT |
+| zlib | `--enable-zlib` | zlib |
+
+The port always adds the following on MSVC/Windows: `--disable-autodetect --enable-d3d11va --enable-d3d12va
+--enable-dxva2 --enable-mediafoundation --enable-w32threads --disable-doc`. Not selected: `gpl`, `nonfree`,
+`version3`, `x264`, `x265`, `fdk-aac`, `network` (no TLS and no network protocols), and the
+`ffmpeg`/`ffprobe`/`ffplay` programs. Verify the configuration in the built libraries at runtime with
+`avcodec_configuration()` and `avcodec_license()`, and record the result in `DEPENDENCIES.md`.
+avfilter will be added only if a concrete need appears.
 
 ---
 

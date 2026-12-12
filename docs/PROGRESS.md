@@ -44,11 +44,24 @@ Owner actions: Qt installed to `H:\Qt` with `Qt6_ROOT` set; VS configure restore
 
 ---
 
-## Active phase: 2 — Media and GPU proof (not started)
+## Active phase: 2 — Media and GPU proof (in progress, started 2026-12-12)
+
+### Done so far
+
+- **FFmpeg 9.1#3 added** (vcpkg, `default-features: false`, features avcodec, avformat, swresample, swscale,
+  nvcodec, qsv, amf, zlib; LGPL, no gpl/nonfree/network). See ADR-004 and `DEPENDENCIES.md`.
+- **Owner actions:**
+  - Set `VCPKG_DOWNLOADS=H:\vcpkg\downloads` and `VCPKG_DEFAULT_BINARY_CACHE=H:\vcpkg\archives`.
+  - Reconfigured both presets in VS.
+- **windows-debug** compiled FFmpeg in 19 min. The first attempt failed with `Device or resource busy`, probably an antivirus lock; the retry succeeded.
+- **windows-release** first failed with `zlib not found using pkg-config`, probably because both presets configured at the same time. It then restored FFmpeg from the H: cache in about 1 s.
+- **Libraries checked:** avcodec-63, avformat-63, avutil-61, swresample-7, swscale-10 and libvpl are installed (Release and Debug).
+- **`scripts\build.ps1`** now loads the vcpkg cache and Qt variables from the user scope, so terminal builds don't write to C:.
+- **Evidence:** `scripts\build.ps1` passes 39/39 for Debug and Release after adding FFmpeg. No FFmpeg code is linked yet.
 
 ### Scope (from the plan)
 
-- [ ] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). Record the features and confirm no GPL/nonfree components. **Owner reconfigure in VS needed.**
+- [x] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). Features recorded. Runtime check of `avcodec_license()`/`avcodec_configuration()` is part of the next task.
 - [ ] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation
 - [ ] Bounded decode queue; audio-clock-driven playback (WASAPI output)
 - [ ] D3D11 swap chain in a native child HWND inside Qt (ADR-002 spike): resize, DPI, occlusion, fullscreen, docking
@@ -63,6 +76,8 @@ tolerances. Resource usage stays bounded during repeated seeks.
 
 ### Next concrete task
 
-Check the vcpkg `ffmpeg` port's feature list at the pinned baseline, write the exact feature selection into
-ADR-004 and `vcpkg.json`, and ask the owner to reconfigure. The FFmpeg build is large: put the vcpkg
-binary cache on H: first, because C: is nearly full.
+Create `src/media` (`studio_media`, links FFmpeg through `find_package(FFMPEG)` from the vcpkg wrapper):
+- RAII wrappers for the FFmpeg contexts.
+- `probeMedia(path)` returning container, duration and streams (codec, resolution, frame rate, sample rate, channels) as `core::Result`.
+- A license test asserting that `avcodec_license()` reports LGPL and that `avcodec_configuration()` contains no `--enable-gpl`/`--enable-nonfree`.
+- Fixtures generated at test time by encoding with our own FFmpeg build, not checked into git.

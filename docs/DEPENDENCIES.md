@@ -24,7 +24,9 @@ installed or not yet verified on this machine.
 |---|---|---|---|---|---|
 | Qt 6 (Core, Gui, Widgets) | **6.12.1**, kit `msvc2022_64` at `H:\Qt\6.12.1\msvc2022_64` | Official Qt Online Installer (open-source). Only the MSVC 2022 64-bit kit is offered for 6.12.1; it links with the MSVC 14.52 / VS 2026 toolset (verified by build) | LGPLv3 / GPL / commercial (per module) | Yes, as DLLs | Installed 2026-12-12 |
 | GoogleTest | **1.18.0** | vcpkg `gtest` at the pinned baseline | BSD-3-Clause | No, tests only | Restored by VS configure 2026-12-12 |
-| FFmpeg libraries | — | To be chosen in Phase 2 (ADR-004) | LGPL configuration only | Yes | Not added |
+| FFmpeg libraries | **9.1#3** (avcodec-63, avformat-63, avutil-61, swresample-7, swscale-10) | vcpkg `ffmpeg`, no default features; features avcodec, avformat, swresample, swscale, nvcodec, qsv, amf, zlib (ADR-004) | LGPL-2.1+ configuration (runtime `avcodec_license()` check pending) | Yes | Built by VS configure 2026-12-12 (about 19 min, cached in `H:\vcpkg\archives`) |
+| libvpl | port dependency of `ffmpeg[qsv]` | vcpkg | MIT | Yes | Built 2026-12-12 |
+| amd-amf headers | 1.5.3#1 | vcpkg, dependency of `ffmpeg[amf]` | MIT | Headers only | Built 2026-12-12 |
 | nlohmann/json | — | vcpkg | MIT | Yes | Not added (Phase 6) |
 | spdlog | **1.17.0#1** | vcpkg `spdlog` at the pinned baseline (compiled library) | MIT | Yes | Restored by VS configure 2026-12-12 |
 | fmt | **12.2.1** | vcpkg, a dependency of spdlog | MIT | Yes | Restored by VS configure 2026-12-12 |

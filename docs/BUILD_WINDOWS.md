@@ -88,3 +88,10 @@ To build only the core library and tests without Qt, add `-DSTUDIOAPP_BUILD_APP=
 ## Personal settings
 
 Machine-specific paths belong in `CMakeUserPresets.json` (ignored by Git), never in `CMakePresets.json`.
+
+## FFmpeg (vcpkg) build notes
+
+- The first configure after adding FFmpeg compiles it from source (MSYS2 + MSVC). It took about 19 minutes on the reference laptop.
+- Set the user variables `VCPKG_DEFAULT_BINARY_CACHE=H:\vcpkg\archives` and `VCPKG_DOWNLOADS=H:\vcpkg\downloads` so that the downloads and the binary cache stay off the nearly full C: drive. The second preset then restores FFmpeg from that cache in seconds.
+- Configure **one preset at a time**. Running both at the same time is suspected to have caused a configure failure (`zlib not found using pkg-config`).
+- If the FFmpeg build fails with `Device or resource busy`, real-time antivirus is locking a temporary file (Kaspersky is installed here). Retry first. If it happens again, the owner may choose to exclude `out\` and `H:\vcpkg` from real-time scanning.
