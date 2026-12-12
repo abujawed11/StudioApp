@@ -19,5 +19,5 @@ add_library(studio::ui ALIAS studio_ui)
 target_include_directories(studio_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(studio_ui
   PUBLIC studio::editor Qt6::Widgets
-  PRIVATE studio_build_flags
+  PRIVATE studio::media studio_build_flags
 )

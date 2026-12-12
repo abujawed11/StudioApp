@@ -3,6 +3,8 @@
 #include "studio/ui/Preferences.h"
 #include "studio/ui/Theme.h"
 
+#include "studio/media/FfmpegBuildInfo.h"
+
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -125,6 +127,23 @@ QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile)
     lines << QStringLiteral("OS: %1 (kernel %2, %3)")
                  .arg(QSysInfo::prettyProductName(), QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture());
     lines << QStringLiteral("Style: %1").arg(QApplication::style() ? QApplication::style()->name() : QString());
+    {
+        const auto ff = studio::media::ffmpegBuildInfo();
+        lines << QStringLiteral("FFmpeg: %1 (avcodec %2, avformat %3, avutil %4)")
+                     .arg(QString::fromStdString(ff.version), QString::fromStdString(ff.avcodecVersion),
+                          QString::fromStdString(ff.avformatVersion), QString::fromStdString(ff.avutilVersion));
+        lines << QStringLiteral("FFmpeg license: %1%2")
+                     .arg(QString::fromStdString(ff.license),
+                          studio::media::isLgplBuild(ff) ? QString() : QStringLiteral("  [NOT the expected LGPL build]"));
+        QStringList hw;
+        for (const char* f : {"d3d11va", "dxva2", "mediafoundation", "nvenc", "nvdec", "libvpl", "amf"}) {
+            if (studio::media::isConfigured(ff, f)) {
+                hw << QString::fromLatin1(f);
+            }
+        }
+        lines << QStringLiteral("FFmpeg hardware support compiled in: %1 (runtime availability not yet checked)")
+                     .arg(hw.isEmpty() ? QStringLiteral("none") : hw.join(QStringLiteral(", ")));
+    }
     lines << QString();
 
     const auto screens = QGuiApplication::screens();

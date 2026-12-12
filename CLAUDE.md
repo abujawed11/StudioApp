@@ -27,6 +27,7 @@ Without Qt: configure with `-DSTUDIOAPP_BUILD_APP=OFF`.
 ## Layout
 
 - `src/core`: portable domain code (time, IDs, Result, cancellation, commands, markers). No Qt.
+- `src/media`: FFmpeg-backed probe/decode/encode (`studio_media`, no Qt). The only code that includes FFmpeg headers; FFmpeg types stay out of public headers. Test media is generated at run time (`writeTestPattern`), never committed.
 - `src/editor`: `EditorSession` (QtCore): playhead, selection, undo orchestration.
 - `src/logging`: spdlog setup + Qt message routing (the only spdlog user).
 - `src/ui`: Qt Widgets (main window, panels, timeline, dialogs, theme, preferences).

@@ -19,6 +19,18 @@ target_link_libraries(studio_core_tests PRIVATE
 # the executable, instead of running the binary as a post-build step.
 gtest_discover_tests(studio_core_tests DISCOVERY_MODE PRE_TEST)
 
+# Media tests generate their fixtures at run time (writeTestPattern) in a temp folder.
+add_executable(studio_media_tests
+  unit/media/media_test.cpp
+)
+target_link_libraries(studio_media_tests PRIVATE
+  studio::media
+  studio_build_flags
+  GTest::gtest
+  GTest::gtest_main
+)
+gtest_discover_tests(studio_media_tests DISCOVERY_MODE PRE_TEST)
+
 if(STUDIOAPP_BUILD_APP)
   # Qt Test suite for the editor session and widgets. Shows real windows briefly.
   function(studio_add_qt_test name)

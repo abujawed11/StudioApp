@@ -68,6 +68,16 @@ Environment as in Phase 0, plus spdlog 1.17.0 and fmt 12.2.1 (restored by the ow
 Pending manual validation: changing the real Windows display scale (100%, 150%, 200%) with the app running,
 including moving between monitors, and a full keyboard-only pass. Both need the owner at the machine.
 
+### 2026-12-12: Phase 2, media probe slice
+
+| Check | windows-debug | windows-release |
+|---|---|---|
+| Build, `/W4`, no warnings (new `studio_media`) | ✅ | ✅ |
+| `ctest`: 37 core + 11 media + 2 Qt executables | ✅ 50/50 | ✅ 50/50 |
+| Runtime FFmpeg check: `LGPL version 2.1 or later`, no gpl/nonfree/version3; d3d11va, mediafoundation, nvenc, nvdec, libvpl, amf, zlib enabled | ✅ | ✅ |
+| Generated MP4 (MPEG-4 + AAC) and MKV (29.97 fps) probe correctly; non-ASCII (Hindi) path; missing file → NotFound; zero-filled file → Unsupported; cancellation leaves no file; 50 repeated probes release the file | ✅ | ✅ |
+| App launch with the FFmpeg DLLs deployed, exit code 0 | — | ✅ |
+
 ## Manual Windows checks
 
 Tracked per phase in `docs/PROGRESS.md`. Hardware-dependent checks that cannot be done are

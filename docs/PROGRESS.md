@@ -57,12 +57,24 @@ Owner actions: Qt installed to `H:\Qt` with `Qt6_ROOT` set; VS configure restore
 - **windows-release** first failed with `zlib not found using pkg-config`, probably because both presets configured at the same time. It then restored FFmpeg from the H: cache in about 1 s.
 - **Libraries checked:** avcodec-63, avformat-63, avutil-61, swresample-7, swscale-10 and libvpl are installed (Release and Debug).
 - **`scripts\build.ps1`** now loads the vcpkg cache and Qt variables from the user scope, so terminal builds don't write to C:.
-- **Evidence:** `scripts\build.ps1` passes 39/39 for Debug and Release after adding FFmpeg. No FFmpeg code is linked yet.
+- **Evidence:** `scripts\build.ps1` passed 39/39 for Debug and Release after adding FFmpeg (before any FFmpeg code).
+- **`studio_media` module (new, no Qt):**
+  - `probeMedia(path, cancel)` returns the container, duration and every stream (codec, size, pixel format, exact frame rate, sample rate, channels, cover-art flag) as `core::Result`.
+  - RAII owners for every FFmpeg object (`src/media/src/Ffmpeg.h`).
+  - Error mapping to NotFound, Unsupported, IoError and Cancelled. Cancellation goes through FFmpeg's interrupt callback. UTF-8 paths are supported.
+  - `ffmpegBuildInfo()` / `isLgplBuild()` read the license and configure flags at runtime.
+  - `writeTestPattern()` writes a moving-bar video plus sine-tone file with FFmpeg's built-in MPEG-4 and AAC encoders. Fixtures are generated during tests, never committed. It never leaves a partial file behind.
+- **Help → Diagnostics** now shows the FFmpeg version, license and compiled-in hardware support.
+- **Evidence (2026-12-12):**
+  - Debug and Release: **50/50** CTest (37 core, 11 media, 2 Qt executables), no compiler warnings.
+  - The runtime check reports `LGPL version 2.1 or later`, with no `--enable-gpl`, `--enable-nonfree` or `--enable-version3`. d3d11va, mediafoundation, nvenc, nvdec, libvpl, amf and zlib are all enabled.
+  - The Release app launches and exits with code 0. The FFmpeg DLLs are deployed next to it.
+- **Follow-ups found:** FFmpeg prints its own log lines (AAC encoder statistics, probe warnings) to stderr. Route `av_log` into the spdlog log.
 
 ### Scope (from the plan)
 
 - [x] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). Features recorded. Runtime check of `avcodec_license()`/`avcodec_configuration()` is part of the next task.
-- [ ] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation
+- [~] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation. **Probe done; decode next.**
 - [ ] Bounded decode queue; audio-clock-driven playback (WASAPI output)
 - [ ] D3D11 swap chain in a native child HWND inside Qt (ADR-002 spike): resize, DPI, occlusion, fullscreen, docking
 - [ ] Test transform and text overlay through the same renderer offscreen and in the preview
@@ -76,8 +88,9 @@ tolerances. Resource usage stays bounded during repeated seeks.
 
 ### Next concrete task
 
-Create `src/media` (`studio_media`, links FFmpeg through `find_package(FFMPEG)` from the vcpkg wrapper):
-- RAII wrappers for the FFmpeg contexts.
-- `probeMedia(path)` returning container, duration and streams (codec, resolution, frame rate, sample rate, channels) as `core::Result`.
-- A license test asserting that `avcodec_license()` reports LGPL and that `avcodec_configuration()` contains no `--enable-gpl`/`--enable-nonfree`.
-- Fixtures generated at test time by encoding with our own FFmpeg build, not checked into git.
+Software decode in `studio_media`:
+- A `VideoDecoder`/`AudioDecoder` pair over one demuxer, returning frames with `SourceTime` timestamps (flicks).
+- Frame-accurate seek: seek to the previous keyframe, then decode forward to the target frame.
+- swscale conversion to BGRA, and swresample to float stereo.
+- Tests on generated fixtures: seek to frame N returns frame N (the test pattern encodes the frame number in the moving bar); the decoded audio sample count matches the duration; repeated seeks keep memory bounded.
+- Route `av_log` into spdlog through a callback installed by the app.
