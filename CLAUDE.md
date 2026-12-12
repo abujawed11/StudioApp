@@ -29,11 +29,13 @@ Without Qt: configure with `-DSTUDIOAPP_BUILD_APP=OFF`.
 - `src/core`: portable domain code (time, IDs, Result, cancellation, commands, markers). No Qt.
 - `src/media`: FFmpeg-backed probe/decode/encode (`studio_media`, no Qt). The only code that includes FFmpeg headers; FFmpeg types stay out of public headers. Test media is generated at run time (`writeTestPattern`), never committed.
 - `src/render`: D3D11 device, picture renderer, swap chains (`studio_render`, no Qt). Same shaders for preview and offscreen output (ADR-002).
+- `src/audio`: WASAPI output, silent clock, lock-free sample ring (`studio_audio`, no Qt).
+- `src/playback`: `PlaybackEngine`, with the audio clock as master and bounded decode-ahead (`studio_playback`, no Qt; ADR-011).
 - `src/editor`: `EditorSession` (QtCore): playhead, selection, undo orchestration.
 - `src/logging`: spdlog setup + Qt message routing (the only spdlog user).
 - `src/ui`: Qt Widgets (main window, panels, timeline, dialogs, theme, preferences).
 - `src/app`: `main.cpp` only.
-- `tests/unit`: GoogleTest (core). `tests/ui`: Qt Test (session, widgets, logging).
+- `tests/unit`: GoogleTest (core, media, render, playback). `tests/ui`: Qt Test (session, widgets, logging).
 - Executables land in `out/build/<preset>/` (build root). All executables embed `resources/windows/StudioApp.manifest` (UTF-8 code page).
 
 ## Conventions

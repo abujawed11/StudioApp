@@ -44,6 +44,19 @@ target_link_libraries(studio_render_tests PRIVATE
 )
 gtest_discover_tests(studio_render_tests DISCOVERY_MODE PRE_TEST)
 
+# Playback tests: a fake sink drives the clock; one test uses the real default audio
+# device (plays silence; skipped when there is no output device).
+add_executable(studio_playback_tests
+  unit/playback/playback_test.cpp
+)
+target_link_libraries(studio_playback_tests PRIVATE
+  studio::playback
+  studio_build_flags
+  GTest::gtest
+  GTest::gtest_main
+)
+gtest_discover_tests(studio_playback_tests DISCOVERY_MODE PRE_TEST)
+
 if(STUDIOAPP_BUILD_APP)
   # Qt Test suite for the editor session and widgets. Shows real windows briefly.
   function(studio_add_qt_test name)

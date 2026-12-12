@@ -40,6 +40,21 @@ Numeric RAM/VRAM budgets will be set from Phase 2 measurements. None are invente
 
 ## Measurements
 
+### 2026-12-12: Playback timing (Phase 2)
+
+Source: `studio_playback_tests` (`AudioSink.WasapiClockFollowsWallClock`, `PlaybackTest.RealTimePlaybackKeepsSync`) and the UI test log, Release build, on the reference machine's Realtek speakers.
+
+| Measure | Result |
+|---|---|
+| WASAPI shared format | 48 kHz, 2 ch, float32, 100 ms buffer, event-driven |
+| Audio clock vs wall clock after 0.5 s | 0.496–0.501 s vs 0.511–0.514 s (difference is the device start latency) |
+| 2 s of 320x180 A/V playback | 2.01–2.04 s; 60/60 frames shown, 0 dropped, 0 underruns |
+| Shown frame behind the audio clock (worst) | 19–23 ms (one frame is 33 ms; the UI timer runs every 4 ms) |
+| `play()` start-up (seek, prefill, first frame) | 1–10 ms for the test fixture |
+| UI playback, 1 s clip | 1032 ms; Debug: 27 shown and 3 dropped (Release: 30 shown, 0 dropped) |
+
+Not measured yet: 1080p and 4K real files (software decode cost), CPU usage while playing, Bluetooth latency. The audio device's output latency is not subtracted from the clock yet; this needs a lip-sync check on real hardware.
+
 ### 2026-12-12: GPU adapters and preview device (Phase 2)
 
 Source: `studio_render_tests` (`Gpu.EnumeratesAdapters`, `Renderer.CreatesDeviceAndReportsAdapter`) and the UI test log.

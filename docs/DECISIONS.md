@@ -251,3 +251,25 @@ Code must not assume narrow strings are in the ANSI code page.
   Programming errors throw. `Error::message` is technical text for logs; the UI maps codes to user text.
 - `qt_standard_project_setup()` (Qt 6.12) places every executable in the build root, so the app, the
   tests and the deployed Qt DLLs share one folder.
+
+---
+
+## ADR-011: Audio clock is the playback master; own WASAPI output
+
+**Status:** Accepted (2026-12-12).
+
+**Context.** Preview playback must keep picture and sound in sync for long clips. It must also tolerate slow decoding, and it must not grow memory with clip length.
+
+**Decision.**
+- Playback time is the number of samples the audio device has played (`IAudioClock`), extrapolated between device updates and never going backwards. Video follows audio: the frame shown is the newest decoded frame whose start time has passed. Late frames are dropped and counted, never queued.
+- Without audio, or without a device, a silent clock runs at the same rate from the system clock.
+- Our own WASAPI shared-mode output (`studio_audio`) instead of Qt Multimedia. Reasons:
+  - Qt Multimedia's playback position is not exact enough for a master clock.
+  - It would also bring its own FFmpeg (we pass `--no-ffmpeg` to windeployqt).
+  - Recording (Phase 3) needs WASAPI loopback and microphone capture through the same COM code anyway.
+- Buffers are bounded: a 1 s audio ring and 6 decoded video frames. Playback state stays outside the Qt classes (`PlaybackEngine` has no Qt); a Qt timer polls it.
+
+**Consequences.**
+- Device output latency (about 10–40 ms on speakers, more on Bluetooth) is not yet subtracted from the clock, so video can lead the sound by that amount. Revisit after the manual lip-sync check; `IAudioClient::GetStreamLatency` is the candidate correction.
+- Changing the default device while playing stops playback with a message, instead of switching seamlessly.
+- Timeline playback with several clips (Phase 7) will drive the engine's readers from the compositor instead of one file.

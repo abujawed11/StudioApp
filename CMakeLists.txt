@@ -32,6 +32,8 @@ endif()
 add_subdirectory(src/core)
 add_subdirectory(src/media)
 add_subdirectory(src/render)
+add_subdirectory(src/audio)
+add_subdirectory(src/playback)
 
 if(STUDIOAPP_BUILD_APP)
   find_package(Qt6 6.12 COMPONENTS Core Gui Widgets Test)

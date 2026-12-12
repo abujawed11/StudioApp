@@ -96,7 +96,7 @@ Owner actions: Qt installed to `H:\Qt` with `Qt6_ROOT` set; VS configure restore
 
 - [x] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). The runtime license check is in `FfmpegBuild.IsLgplWithChosenFeatures`.
 - [x] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation (software decode; hardware decode later)
-- [ ] Bounded decode queue; audio-clock-driven playback (WASAPI output)
+- [x] Bounded decode queue; audio-clock-driven playback (WASAPI output). Lip-sync on real files: PENDING MANUAL VALIDATION
 - [~] D3D11 swap chain in a native child HWND inside Qt (ADR-002 spike). Done and tested: presenting, resize, physical-pixel sizing at 125%, HWND recreation. PENDING MANUAL VALIDATION: live DPI change, minimize/occlusion, docking around the preview. Fullscreen is not built yet
 - [ ] Test transform and text overlay through the same renderer offscreen and in the preview
 - [ ] Encode a short rendered fixture through an available encoder; capability discovery with runtime init checks
@@ -134,10 +134,49 @@ tolerances. Resource usage stays bounded during repeated seeks. The memory part 
   - The Release app launches and exits with code 0.
 - **Owner check (manual):** run StudioApp, press Ctrl+I and pick a real video (for example a phone recording). Drag the playhead and use the arrow keys, resize the window, minimize and restore, and change Windows display scaling while it runs. Report anything that looks wrong.
 
+### Playback slice (done 2026-12-12)
+
+- **`studio_audio`** (new, no Qt):
+  - `AudioSink` interface.
+  - **WASAPI shared-mode output** on the default device: 32-bit float at the device mix rate, 100 ms event-driven buffer, its own thread (COM MTA, MMCSS "Pro Audio").
+  - The clock is `IAudioClock` position plus QPC extrapolation, and it never goes backwards. Device loss is detected.
+  - Silent real-time clock for video-only files or machines with no audio device.
+  - Lock-free `SampleRing` (one writer thread, one reader thread).
+- **`studio_playback`** (new, no Qt): `PlaybackEngine`.
+  - **The audio clock is the master:** position = start + frames the device has played.
+  - Audio decode thread feeds a 1 s ring; 250 ms is prefilled before the device starts.
+  - Video decode thread fills a **6-frame bounded queue**. `frameForPosition()` returns the newest frame that has started, skips late frames and counts them as dropped.
+  - Stats: shown, dropped, audio underrun, maximum queued.
+  - `openPlayback()` chooses the device, or the silent clock with a note.
+- **UI:**
+  - **Playback > Play / Pause (Space)** is enabled once a file is open; the menu text switches between Play and Pause.
+  - `PlaybackController`: a 4 ms precise timer shows due frames straight on the D3D surface and moves the playhead.
+  - Any user playhead move (scrub, arrows, Home/End) pauses playback.
+  - At the end, playback stops on the last frame; Play at the end restarts from 0.
+  - Audio-only files play, with a message in the preview.
+  - Device loss or decode errors stop playback with a status-bar message.
+  - The playback engine (decoders plus audio device) is opened on the worker pool when a file is selected.
+- **Evidence (2026-12-12):**
+  - Debug and Release: **79/79** CTest (37 core, 24 media, 5 render, 11 playback, 2 Qt executables; the UI suite has 16 functions). No compiler warnings.
+  - The playback suite passed 5 times in a row in Release.
+  - **Real device** (Speakers, Realtek Audio, 48 kHz stereo):
+    - The WASAPI clock tracks the wall clock (0.496 s after 0.514 s, including start latency).
+    - 2 s of A/V played in 2.01 to 2.04 s: 60/60 frames shown, 0 dropped, 0 underruns.
+    - The shown frame was at worst 19 to 23 ms behind the audio clock (under one frame).
+  - **Simulated clock:**
+    - With a 1/120 s clock step, every frame is shown exactly once and is never ahead of the audio.
+    - 4-frame jumps drop exactly 3 frames each.
+    - The queue never holds more than 6 frames.
+    - The audio played from 0.7 s is bit-identical to the decoder output.
+    - Pause freezes the clock; 20 restarts work.
+    - The end is clamped. Video-only and audio-only files both play.
+  - **UI (Release):** played a 1 s clip in 1032 ms (30 shown, 0 dropped). Play at the end restarts; a scrub pauses and shows the scrubbed frame; pause holds the playhead.
+  - The app launches and exits with code 0.
+- **Owner check (manual):** open a real video with speech, press Space, and watch the lips against the sound for at least 1 minute. Pause and resume, scrub while playing, and unplug headphones while playing.
+
 ### Next concrete task
 
-Playback with audio as the clock (the "bounded decode queue; audio-clock playback" item):
-- WASAPI shared-mode output (`studio_audio`, new) fed by `AudioReader`. The audio device position is the master clock.
-- A video decode-ahead queue (bounded, a few frames) presenting the frame due at the audio clock time, dropping late frames and counting them.
-- Enable Playback > Play/Pause (Space). The playhead follows playback. Stop at the end.
-- Tests: the clock advances with the device position; the queue stays bounded; drift over a 10 s fixture is within ±1 frame. Manual: listen and watch for lip-sync on a real file.
+Transform and text overlay through the same renderer (Phase 2 item "Test transform and text overlay through the same renderer offscreen and in the preview"):
+- Renderer layers: a picture with position, scale and opacity, and a text layer (DirectWrite into a D2D texture shared with D3D11), drawn in one pass.
+- Offscreen pixel tests checking that the preview and `renderToMemory` give identical output for the same scene.
+- After that: encode with capability discovery (NVENC, QSV or Media Foundation runtime initialisation) and hardware decode.

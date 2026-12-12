@@ -5,6 +5,7 @@
 #include "studio/media/Readers.h"
 #include "studio/ui/Dialogs.h"
 #include "studio/ui/Panels.h"
+#include "studio/ui/PlaybackController.h"
 #include "studio/ui/Preview.h"
 #include "studio/ui/Preferences.h"
 #include "studio/ui/Theme.h"
@@ -29,6 +30,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 namespace studio::ui {
 
@@ -58,6 +60,8 @@ MainWindow::MainWindow(editor::EditorSession& session, Preferences& prefs, Theme
     jobs_->setMaxThreadCount(2);
     preview_ = new PreviewWidget(session_, theme_, this);
     setCentralWidget(preview_);
+    playback_ = new PlaybackController(session_, *preview_, this);
+    connect(playback_, &PlaybackController::playbackFailed, this, &MainWindow::showStatusError);
     createDocks();
     createMenus();
 
@@ -187,7 +191,10 @@ void MainWindow::createMenus() {
     // Playback / navigation
     QMenu* playback = menuBar()->addMenu(tr("&Playback"));
     playback->setToolTipsVisible(true);
-    makePlannedAction(playback, QStringLiteral("actionPlayPause"), tr("&Play / Pause"), tr("media playback (Phase 2)"), {QKeySequence(Qt::Key_Space)});
+    playPause_ = makeAction(playback, QStringLiteral("actionPlayPause"), tr("&Play"), {QKeySequence(Qt::Key_Space)});
+    connect(playPause_, &QAction::triggered, playback_, &PlaybackController::toggle);
+    connect(playback_, &PlaybackController::stateChanged, this, &MainWindow::updatePlayAction);
+    updatePlayAction();
     playback->addSeparator();
     const auto nav = [&](const QString& name, const QString& text, QKeySequence key, auto&& fn) {
         QAction* a = makeAction(playback, name, text, {key});
@@ -272,6 +279,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 }
 
 MainWindow::~MainWindow() {
+    delete playback_;  // stops playback while the preview still exists
+    playback_ = nullptr;
     // Import jobs post results back to `this`; let running ones finish first.
     jobs_->clear();
     jobs_->waitForDone();
@@ -388,6 +397,15 @@ void MainWindow::finishImport(const QString& path, const Result<media::MediaInfo
     emit importFinished(true);
 }
 
+void MainWindow::updatePlayAction() {
+    if (!playPause_ || !playback_) return;
+    const bool playing = playback_->isPlaying();
+    playPause_->setText(playing ? tr("&Pause") : tr("&Play"));
+    playPause_->setEnabled(playback_->canPlay());
+    playPause_->setToolTip(playback_->canPlay() ? (playing ? tr("Pause (Space)") : tr("Play from the playhead (Space)"))
+                                                : tr("Import media to play it"));
+}
+
 void MainWindow::activateMedia(int row) {
     if (row < 0 || row >= static_cast<int>(media_.size())) return;
     activeMedia_ = row;
@@ -396,30 +414,51 @@ void MainWindow::activateMedia(int row) {
     const QString name = QFileInfo(entry.path).fileName();
     const int activation = ++activation_;
 
+    playback_->setSource(nullptr);
     session_.setPreviewSource(name, mediaLength(entry.info));
     session_.setPlayhead(TimelineTime::origin());
     timeline_->canvas()->zoomToFit();
 
     preview_->setVideoSource(nullptr);
-    if (!entry.info.firstVideo()) {
-        preview_->setMessage(tr("Audio only\n%1\n(audio playback arrives with the next Phase 2 task)").arg(name));
-        emit previewSourceReady(true);
-        return;
-    }
-    preview_->setMessage(tr("Opening %1…").arg(name));
+    const bool hasVideo = entry.info.firstVideo() != nullptr;
+    preview_->setMessage(hasVideo ? tr("Opening %1…").arg(name) : tr("Audio only\n%1\nPress Space to play").arg(name));
+
+    struct Opened {
+        std::optional<Result<std::unique_ptr<media::VideoReader>>> reader;
+        std::optional<Result<playback::OpenedPlayback>> playback;
+    };
     const QString path = entry.path;
-    jobs_->start([this, path, activation] {
-        auto opened = std::make_shared<Result<std::unique_ptr<media::VideoReader>>>(media::VideoReader::open(toPath(path)));
+    const media::MediaInfo info = entry.info;
+    jobs_->start([this, path, info, hasVideo, activation] {
+        // Worker thread: open the scrub reader and the playback engine (decoders + audio device).
+        auto opened = std::make_shared<Opened>();
+        if (hasVideo) opened->reader.emplace(media::VideoReader::open(toPath(path)));
+        opened->playback.emplace(playback::openPlayback(toPath(path), info));
         QMetaObject::invokeMethod(this, [this, activation, opened, path] {
             if (activation != activation_) return;  // the user picked another file meanwhile
-            if (!opened->ok()) {
-                qWarning("cannot open %s for preview: %s", qPrintable(path), opened->error().message.c_str());
-                preview_->setMessage(tr("Cannot show %1\n%2").arg(QFileInfo(path).fileName(), importErrorText(opened->error())));
-                emit previewSourceReady(false);
-                return;
+            const QString fileName = QFileInfo(path).fileName();
+            bool ok = true;
+            if (opened->reader) {
+                if (!opened->reader->ok()) {
+                    qWarning("cannot open %s for preview: %s", qPrintable(path), opened->reader->error().message.c_str());
+                    preview_->setMessage(tr("Cannot show %1\n%2").arg(fileName, importErrorText(opened->reader->error())));
+                    ok = false;
+                } else {
+                    preview_->setVideoSource(std::move(*opened->reader).value());
+                }
             }
-            preview_->setVideoSource(std::move(*opened).value());
-            emit previewSourceReady(true);
+            if (ok && opened->playback->ok()) {
+                auto& p = opened->playback->value();
+                playback_->setSource(std::move(p.engine), QString::fromStdString(p.audioNote));
+                if (!p.audioNote.empty()) {
+                    qWarning("%s", p.audioNote.c_str());
+                    showStatusError(QString::fromStdString(p.audioNote));
+                }
+            } else if (ok) {
+                qWarning("cannot play %s: %s", qPrintable(path), opened->playback->error().message.c_str());
+                showStatusError(tr("%1 cannot be played: %2").arg(fileName, importErrorText(opened->playback->error())));
+            }
+            emit previewSourceReady(ok);
         }, Qt::QueuedConnection);
     });
 }

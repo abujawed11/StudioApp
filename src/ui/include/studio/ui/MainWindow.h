@@ -21,6 +21,7 @@ class EditorSession;
 namespace studio::ui {
 
 class MediaBinPanel;
+class PlaybackController;
 class Preferences;
 class PreviewWidget;
 class ThemeManager;
@@ -48,7 +49,7 @@ signals:
     void preferencesChanged();
     // One file finished importing (ok = added to the media bin).
     void importFinished(bool ok);
-    // The preview source finished opening (or failed to).
+    // The preview source (scrub reader and playback engine) finished opening, or failed to.
     void previewSourceReady(bool ok);
 
 protected:
@@ -68,6 +69,7 @@ private:
     void chooseMediaToImport();
     void finishImport(const QString& path, const core::Result<media::MediaInfo>& probed);
     void activateMedia(int row);
+    void updatePlayAction();
 
     struct MediaEntry {
         QString path;
@@ -79,6 +81,8 @@ private:
     ThemeManager& theme_;
     TimelinePanel* timeline_ = nullptr;
     PreviewWidget* preview_ = nullptr;
+    PlaybackController* playback_ = nullptr;
+    QAction* playPause_ = nullptr;
     MediaBinPanel* mediaBin_ = nullptr;
     QThreadPool* jobs_ = nullptr;  // import / open work; waited for in the destructor
     std::vector<MediaEntry> media_;

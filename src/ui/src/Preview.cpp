@@ -240,31 +240,46 @@ void PreviewWidget::setVideoSource(std::unique_ptr<media::VideoReader> reader) {
 }
 
 void PreviewWidget::requestFrame() {
-    if (!frames_) return;
+    if (!frames_ || playbackActive_) return;  // during playback, frames come from showPlaybackFrame()
     latestRequest_ = frames_->request(SourceTime::fromOffset(session_.playhead().sinceOrigin()));
 }
 
-void PreviewWidget::onFrame(std::uint64_t requestId, core::Result<media::VideoFrame>& frame) {
-    if (!frames_ || !renderer_ || requestId != latestRequest_) return;  // superseded
-    if (frame.ok()) {
-        const media::VideoFrame& f = frame.value();
-        if (auto r = renderer_->setImage(f.bgra.data(), f.width, f.height, f.stride); !r) {
+void PreviewWidget::setPlaybackActive(bool active) {
+    if (playbackActive_ == active) return;
+    playbackActive_ = active;
+    latestRequest_ = 0;  // a scrub result still in flight must not replace a playback frame
+    if (!active) requestFrame();
+}
+
+void PreviewWidget::showPlaybackFrame(const media::VideoFrame& frame) {
+    if (!frames_ || !renderer_) return;
+    display(&frame);
+}
+
+void PreviewWidget::display(const media::VideoFrame* f) {
+    if (f) {
+        if (auto r = renderer_->setImage(f->bgra.data(), f->width, f->height, f->stride); !r) {
             qWarning("preview upload failed: %s", r.error().message.c_str());
             renderer_->clearImage();
             displayed_.reset();
         } else {
-            displayed_ = f.time;
+            displayed_ = f->time;
         }
     } else {
-        // Past the end of the media (NotFound) shows an empty frame; other errors are logged.
-        if (frame.error().code != ErrorCode::NotFound) {
-            qWarning("preview decode failed: %s", frame.error().message.c_str());
-        }
         renderer_->clearImage();
         displayed_.reset();
     }
     if (surface_) surface_->renderNow();
     emit frameDisplayed();
+}
+
+void PreviewWidget::onFrame(std::uint64_t requestId, core::Result<media::VideoFrame>& frame) {
+    if (!frames_ || !renderer_ || requestId != latestRequest_) return;  // superseded
+    // Past the end of the media (NotFound) shows an empty frame; other errors are logged.
+    if (!frame.ok() && frame.error().code != ErrorCode::NotFound) {
+        qWarning("preview decode failed: %s", frame.error().message.c_str());
+    }
+    display(frame.ok() ? &frame.value() : nullptr);
 }
 
 }  // namespace studio::ui

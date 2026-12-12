@@ -106,6 +106,25 @@ including moving between monitors, and a full keyboard-only pass. Both need the 
 
 PENDING MANUAL VALIDATION (owner): import a real camera or phone video; live DPI change; minimize and restore; docking around the preview.
 
+### 2026-12-12: Phase 2, audio-clock playback slice
+
+| Check | windows-debug | windows-release |
+|---|---|---|
+| Build, `/W4`, no warnings (new `studio_audio`, `studio_playback`) | ✅ | ✅ |
+| `ctest`: 37 core + 24 media + 5 render + 11 playback + 2 Qt executables | ✅ 79/79 | ✅ 79/79 |
+| `SampleRing`: wrap-around; 2 M samples across two threads stay in order | ✅ | ✅ |
+| Silent clock follows the wall clock (±30 ms over 300 ms) | ✅ | ✅ |
+| WASAPI on Realtek speakers: clock never goes backwards, tracks the wall clock, restart resets it | ✅ | ✅ |
+| Simulated clock: every frame shown once and never early; late frames dropped (3 per 4-frame jump); queue ≤ 6 | ✅ | ✅ |
+| Audio from a seek point is bit-identical to `AudioReader`; 0 underruns | ✅ | ✅ |
+| Pause freezes the clock; 20 restarts; end clamped; video-only and audio-only files | ✅ | ✅ |
+| Real time over 2 s: 60/60 frames, 0 dropped, worst lag 19–23 ms, 0 underruns | ✅ | ✅ |
+| UI: Space plays, playhead follows, stops on the last frame; restart from the end; scrub pauses; pause holds | ✅ | ✅ (1 s in 1032 ms, 30 shown) |
+| Playback suite repeated 5 times | — | ✅ |
+| App launch, exit code 0 | — | ✅ |
+
+PENDING MANUAL VALIDATION (owner): lip-sync on a real speech video for at least 1 minute; unplugging headphones while playing; Bluetooth output (higher latency).
+
 ## Manual Windows checks
 
 Tracked per phase in `docs/PROGRESS.md`. Hardware-dependent checks that cannot be done are

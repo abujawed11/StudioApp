@@ -9,6 +9,7 @@
 #include "studio/media/TestPattern.h"
 #include "studio/ui/MainWindow.h"
 #include "studio/ui/Panels.h"
+#include "studio/ui/PlaybackController.h"
 #include "studio/ui/Preview.h"
 #include "studio/ui/Preferences.h"
 #include "studio/ui/Theme.h"
@@ -16,6 +17,7 @@
 
 #include <QAction>
 #include <QDockWidget>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSet>
 #include <QSettings>
@@ -46,6 +48,7 @@ private slots:
     void sessionPreviewSourceExtendsContent();
     void importShowsFramesInPreview();
     void importReportsUnsupportedFiles();
+    void playbackPlaysPausesAndStopsAtEnd();
 };
 
 namespace {
@@ -174,7 +177,7 @@ void UiTests::mainWindowActionsAreWired() {
 
     // Planned features are visibly disabled.
     for (const char* planned : {"actionNewProject", "actionOpenProject", "actionSave", "actionSaveAs",
-                                "actionNewRecording", "actionPlayPause"}) {
+                                "actionNewRecording"}) {
         QVERIFY2(!action(planned)->isEnabled(), planned);
         QVERIFY2(action(planned)->toolTip().startsWith(QStringLiteral("Planned")), planned);
     }
@@ -394,6 +397,77 @@ void UiTests::importReportsUnsupportedFiles() {
     auto* bin = w.findChild<ui::MediaBinPanel*>(QStringLiteral("mediaBin"));
     QCOMPARE(bin->count(), 0);
     QVERIFY(!session.previewSourceLength().has_value());
+}
+
+void UiTests::playbackPlaysPausesAndStopsAtEnd() {
+    QTemporaryDir dir;
+    QSettings settings(dir.filePath(QStringLiteral("prefs.ini")), QSettings::IniFormat);
+    ui::Preferences prefs(settings);
+    ui::ThemeManager theme;
+    editor::EditorSession session;
+
+    media::TestPatternSpec spec;  // 1 s, 30 fps; silent tone so the speakers stay quiet
+    spec.toneHz = 0;
+    const QString clip = dir.filePath(QStringLiteral("play.mp4"));
+    QVERIFY(media::writeTestPattern(std::filesystem::path(clip.toStdU16String()), spec).ok());
+
+    ui::MainWindow w(session, prefs, theme);
+    auto* play = w.findChild<QAction*>(QStringLiteral("actionPlayPause"));
+    QVERIFY(play);
+    QVERIFY(!play->isEnabled());  // nothing to play yet
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+    QSignalSpy ready(&w, &ui::MainWindow::previewSourceReady);
+    w.importMedia({clip});
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+    QVERIFY(ready.front().front().toBool());
+    auto* controller = w.findChild<ui::PlaybackController*>(QStringLiteral("playbackController"));
+    auto* preview = w.findChild<ui::PreviewWidget*>(QStringLiteral("preview"));
+    QVERIFY(controller && preview);
+    QVERIFY(controller->canPlay());
+    QVERIFY(play->isEnabled());
+    qInfo("playback output: %s %s", qPrintable(controller->outputDescription()), qPrintable(controller->note()));
+
+    // Play to the end: the playhead follows the clock and stops on the last frame.
+    QElapsedTimer clock;
+    clock.start();
+    play->trigger();
+    QVERIFY(controller->isPlaying());
+    QCOMPARE(play->text(), QStringLiteral("&Pause"));
+    QTRY_VERIFY_WITH_TIMEOUT(session.playheadFrame().value >= 10, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!controller->isPlaying(), 4000);
+    const qint64 elapsed = clock.elapsed();
+    const auto stats = controller->stats();
+    qInfo("played 1 s in %lld ms: shown %lld, dropped %lld, underrun %lld", static_cast<long long>(elapsed),
+          static_cast<long long>(stats.framesShown), static_cast<long long>(stats.framesDropped),
+          static_cast<long long>(stats.audioUnderrunFrames));
+    QVERIFY2(elapsed >= 850 && elapsed <= 1600, qPrintable(QString::number(elapsed)));
+    QCOMPARE(session.playhead(), session.contentEnd());
+    QCOMPARE(play->text(), QStringLiteral("&Play"));
+    QVERIFY(stats.framesShown >= 25);
+    QTRY_COMPARE_WITH_TIMEOUT(preview->displayedFrameTime(),
+                              std::optional<SourceTime>(SourceTime::fromOffset(frameStart(FrameIndex{29}, spec.frameRate))), 5000);
+
+    // Play at the end restarts from the beginning; a scrub pauses and shows the scrubbed frame.
+    play->trigger();
+    QVERIFY(controller->isPlaying());
+    QTRY_VERIFY_WITH_TIMEOUT(session.playheadFrame().value >= 3, 3000);
+    QVERIFY(session.playheadFrame().value < 29);
+    session.setPlayhead(TimelineTime::fromOffset(frameStart(FrameIndex{20}, session.frameRate())));
+    QVERIFY(!controller->isPlaying());
+    QTRY_COMPARE_WITH_TIMEOUT(preview->displayedFrameTime(),
+                              std::optional<SourceTime>(SourceTime::fromOffset(frameStart(FrameIndex{20}, spec.frameRate))), 5000);
+
+    // Space toggles: play, then pause keeps the playhead where playback was.
+    play->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(session.playheadFrame().value >= 23, 3000);
+    play->trigger();
+    QVERIFY(!controller->isPlaying());
+    const auto pausedAt = session.playheadFrame();
+    QTest::qWait(150);
+    QCOMPARE(session.playheadFrame(), pausedAt);
+    w.close();
 }
 
 QTEST_MAIN(UiTests)

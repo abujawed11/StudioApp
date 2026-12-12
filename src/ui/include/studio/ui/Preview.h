@@ -97,6 +97,11 @@ public:
     // Text for the placeholder page (e.g. "Audio only"); empty restores the default.
     void setMessage(const QString& message);
 
+    // While playback is active the preview ignores playhead changes; the playback controller
+    // supplies frames with showPlaybackFrame(). Deactivating redraws the frame at the playhead.
+    void setPlaybackActive(bool active);
+    void showPlaybackFrame(const media::VideoFrame& frame);
+
     [[nodiscard]] bool showsVideo() const;
     [[nodiscard]] std::optional<core::SourceTime> displayedFrameTime() const noexcept { return displayed_; }
     // "<adapter> (feature level x)" once the GPU renderer exists, or why it is unavailable.
@@ -111,6 +116,7 @@ private:
     void requestFrame();
     void onFrame(std::uint64_t requestId, core::Result<media::VideoFrame>& frame);
     void showPlaceholder(const QString& message);
+    void display(const media::VideoFrame* frame);  // nullptr: empty picture
 
     editor::EditorSession& session_;
     QStackedLayout* stack_ = nullptr;
@@ -121,6 +127,7 @@ private:
     std::unique_ptr<media::AsyncFrameReader> frames_;
     std::uint64_t latestRequest_ = 0;
     std::optional<core::SourceTime> displayed_;
+    bool playbackActive_ = false;
 };
 
 }  // namespace studio::ui
