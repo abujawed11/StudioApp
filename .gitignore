@@ -1,0 +1,88 @@
+# --- Visual Studio ---
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+*.aps
+*.ipch
+ipch/
+enc_temp_folder/
+
+# --- Build output (CMake / Visual Studio "Open Folder") ---
+out/
+build/
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+_deps/
+
+# --- vcpkg ---
+vcpkg_installed/
+
+# --- Compiled artifacts ---
+*.obj
+*.o
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.lib
+*.dll
+*.exe
+*.tlog
+*.lastbuildstate
+*.ninja_deps
+*.ninja_log
+.ninja_deps
+.ninja_log
+build.ninja
+
+# --- Qt generated ---
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+*.qm
+*_autogen/
+
+# --- Crash dumps / logs ---
+*.dmp
+*.log
+logs/
+
+# --- App runtime data (recordings, caches, models, private media) ---
+recordings/
+cache/
+*.studio-cache/
+models/
+*.mkv
+*.mp4
+*.mov
+*.wav
+!tests/fixtures/**
+
+# --- Secrets ---
+.env
+*.pfx
+*.p12
+
+# --- Editor / OS ---
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Claude Code local settings ---
+.claude/settings.local.json
