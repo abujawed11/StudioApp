@@ -1,0 +1,43 @@
+# Performance: Reference Machine and Budgets
+
+## Reference machine (detected 2026-12-12)
+
+| Item | Value |
+|---|---|
+| CPU | Intel Core i7-9750H @ 2.60 GHz (6 cores / 12 threads) |
+| RAM | 16 GB |
+| GPU 1 | Intel UHD Graphics 630, driver 26.20.100.6911 |
+| GPU 2 | NVIDIA GeForce GTX 1650, driver 32.0.15.5597 |
+| Display | 1 internal display, 1920×1080 physical, **125% scaling** (1536×864 logical) |
+| OS | Windows 11 Home, build 26300 |
+| Storage | C: internal NVMe (nearly full: ~6 GB free). Repository on D: (internal SATA HDD). Visual Studio and Qt on H: (Samsung T7 USB SSD, external) |
+
+### Hardware notes that affect design
+
+- **Hybrid (Optimus-style) laptop.** The internal display is most likely driven by the Intel iGPU.
+  Windows.Graphics.Capture delivers frames on the D3D device we create, but desktop composition happens
+  on the display adapter. NVENC needs the NVIDIA device, so capture on one adapter and encode on the other
+  may cost a cross-adapter copy. **Measure in Phases 2–3:** which adapter the app runs on, how long
+  capture-to-encode transfers take, and whether QSV on the iGPU is the better default here.
+- **Encoder candidates.** The diagnostic `ffmpeg.exe` on PATH *lists* `h264_nvenc`, `h264_qsv`,
+  `h264_amf` and `h264_mf`. A listing only means the encoder was compiled in. It does not prove the
+  encoder works at runtime. AMF cannot work (no AMD GPU). NVENC on a GTX 1650 (Turing TU117) and QSV on
+  UHD 630 must each be confirmed by successful runtime initialization in Phase 2.
+- 125% scaling is the default DPI test case on this machine. 100%, 150% and 200% must also be checked (Phase 1).
+
+## Initial targets (from the implementation plan; not yet measured)
+
+| Area | Target |
+|---|---|
+| Baseline recording | 1080p30 SDR + mic + loopback for 30 minutes, under 0.5% video drops, no unexplained timestamp gaps |
+| A/V sync | ±50 ms at start, middle and end checkpoints |
+| UI responsiveness | Input acknowledged in under 100 ms; no prolonged event-loop blocking |
+| Preview | Sustained project fps for a two-layer 1080p30 project on the reference GPU |
+| Seek | p50/p95 measured; aim for under 250 ms with a proxy |
+| Memory | No sustained growth across 20 record, play and open/close cycles |
+
+Numeric RAM/VRAM budgets will be set from Phase 2 measurements. None are invented here.
+
+## Measurements
+
+None yet.

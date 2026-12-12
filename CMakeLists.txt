@@ -1,15 +1,41 @@
-﻿# CMakeList.txt : Top-level CMake project file, do global configuration
-# and include sub-projects here.
-#
-cmake_minimum_required (VERSION 3.10)
+﻿cmake_minimum_required(VERSION 3.25)
 
-# Enable Hot Reload for MSVC compilers if supported.
-if (POLICY CMP0141)
+# Edit-and-Continue debug info for MSVC Debug builds (kept from the VS template).
+if(POLICY CMP0141)
   cmake_policy(SET CMP0141 NEW)
-  set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
+  set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+      "$<IF:$<CXX_COMPILER_ID:MSVC>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
 endif()
 
-project ("StudioApp")
+project(StudioApp VERSION 0.0.1 LANGUAGES CXX)
 
-# Include sub-projects.
-add_subdirectory ("StudioApp")
+option(STUDIOAPP_BUILD_APP   "Build the Qt desktop application" ON)
+option(STUDIOAPP_BUILD_TESTS "Build unit tests (needs GoogleTest from vcpkg)" ON)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# One CRT for everything: dynamic (/MD, /MDd). Matches the official Qt MSVC
+# binaries and vcpkg's x64-windows triplet. See docs/DECISIONS.md ADR-007.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+
+# Warning/conformance flags for our own targets only (not third-party code).
+add_library(studio_build_flags INTERFACE)
+if(MSVC)
+  target_compile_options(studio_build_flags INTERFACE
+    /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor)
+  target_compile_definitions(studio_build_flags INTERFACE
+    NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+endif()
+
+add_subdirectory(src/core)
+
+if(STUDIOAPP_BUILD_APP)
+  add_subdirectory(src/app)
+endif()
+
+if(STUDIOAPP_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

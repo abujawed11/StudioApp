@@ -1,0 +1,43 @@
+# Dependencies and Toolchain Pins
+
+Record exact versions as they are actually installed. "Pending" means not yet
+installed or not yet verified on this machine.
+
+## Toolchain (detected 2026-12-12 on the reference machine)
+
+| Item | Version / value | Origin | Notes |
+|---|---|---|---|
+| Visual Studio | Community 2026, 18.12.12412.261 | Microsoft | Installed at `H:\Microsoft Visual Studio\Visual Studio` |
+| MSVC toolset | 14.52.37025 | VS component `VC.Tools.x86.x64` | x64 host/target |
+| Windows SDK | 10.0.26100.0 | VS component `Windows11SDK.26100` | |
+| CMake | 4.3.1-msvc1 | VS-bundled | Presets require ≥ 3.25 |
+| Ninja | 1.13.2 | VS-bundled | |
+| vcpkg tool | 2026-09-26-51bf87ca6e9bf3e622d84ff323bd202ab1ca0c0b | VS-bundled (`VC\vcpkg`) | |
+| vcpkg registry baseline | `db20020a4860fff83f4345c0f67f24eba553b7d7` | github.com/microsoft/vcpkg `master`, read 2026-12-12 | `vcpkg-configuration.json` |
+| Git | 2.50.1.windows.1 | Git for Windows | |
+| CRT | Dynamic `/MD` and `/MDd` | — | ADR-007 |
+| Triplet | `x64-windows` | vcpkg | |
+
+## Libraries
+
+| Library | Version | Source | License | Shipped? | Status |
+|---|---|---|---|---|---|
+| Qt 6 (Core, Gui, Widgets) | 6.12.x (exact patch to record) | Official Qt Online Installer, MSVC 64-bit kit | LGPLv3 / GPL / commercial (per module) | Yes, as DLLs | **Pending owner install** |
+| GoogleTest | Resolved from the vcpkg baseline (record after first restore) | vcpkg `gtest` | BSD-3-Clause | No, tests only | **Pending first restore in VS** |
+| FFmpeg libraries | — | To be chosen in Phase 2 (ADR-004) | LGPL configuration only | Yes | Not added |
+| nlohmann/json | — | vcpkg | MIT | Yes | Not added (Phase 6) |
+| spdlog | — | vcpkg | MIT | Yes | Not added (Phase 1) |
+
+## Tools present on the machine but not part of the build
+
+| Tool | Version | Use |
+|---|---|---|
+| `ffmpeg.exe` / `ffprobe.exe` on PATH (`C:\Path_Program`) | gyan.dev full build, 2024-05-02 git-71669f2ad5 | Independent probe/diagnostics only. GPL build: never linked or shipped (ADR-004) |
+| Python | 3.13 | Optional scripting; not required by the build |
+
+## Licensing inventory (open items before any distribution)
+
+- Qt: decide between LGPLv3 dynamic linking with relinking/notice obligations, or a commercial license. Inventory every Qt module that gets added.
+- FFmpeg: record the exact configure flags of the build that ships, and confirm that no GPL or nonfree components are included.
+- H.264/HEVC/AAC patent licensing: unresolved, and must be reviewed before public release.
+- Fonts, icons and other assets: none added yet. All must be original or carry recorded licenses.

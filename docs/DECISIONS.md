@@ -1,0 +1,169 @@
+# Architecture Decision Records
+
+Format: context → decision → consequences. A change to an accepted ADR needs a
+new ADR that supersedes it.
+
+---
+
+## ADR-001 — Qt 6 Widgets for the desktop UI
+
+**Status:** Accepted (2026-12-12)
+
+**Context.** The editor needs dockable panels, a media bin, an inspector, dialogs,
+keyboard navigation, high-DPI support and accessibility, all on native Windows in C++.
+
+**Decision.** Use Qt 6.12 Widgets. Draw the timeline as a single custom
+`QWidget`/`QPainter` viewport that paints only visible content. Do not use one widget per clip, frame or keyframe.
+Qt Quick/QML is not used.
+
+**Consequences.** Mature docking and accessibility. Qt is installed from the official Qt installer
+and located through `Qt6_ROOT` (ADR-007). Licensing is open: see ADR-004 and `DEPENDENCIES.md`.
+
+---
+
+## ADR-002 — D3D11 preview in a native child HWND hosted by Qt
+
+**Status:** Accepted, gated by a Phase 2 spike
+
+**Context.** Preview and export must share one GPU renderer (D3D11 + HLSL).
+The preview surface must handle resizing, DPI changes, occlusion and fullscreen.
+
+**Decision.** The renderer owns a DXGI flip-model swap chain on a native child window inside a
+Qt widget (`WA_NativeWindow`, `WA_PaintOnScreen`, no Qt painting on that widget).
+All video-space overlays (text, cursor, callouts) are drawn by the shared renderer. Selection handles
+are a separate presentation pass and never reach the export.
+
+**Consequences.** Native child windows are known to cause Qt layering, resizing and DPI issues.
+Phase 2 must prove resize, 100%/125%/150%/200% DPI, minimize/occlusion, fullscreen and
+dock/undock behavior. If the spike fails, write a superseding ADR, for example rendering into a
+shared texture that Qt presents. Do not work around it silently.
+
+---
+
+## ADR-003 — Custom editing/render engine instead of MLT
+
+**Status:** Accepted (2026-12-12). Revisit if Phase 7–8 effort significantly overruns.
+
+**Context.** The plan asks for an evaluation of the MLT framework (LGPL-2.1, used by Shotcut
+and Kdenlive) as the timeline/composition engine.
+
+**MLT advantages.** A mature producer/filter/transition/consumer graph with FFmpeg integration,
+many existing effects and transitions, and XML project serialization. It would save substantial work in
+Phases 7–9.
+
+**Reasons for the custom engine.**
+1. **Capture and cursor integration.** Editable cursors, click-aligned zooms and segmented recordings
+   with exact origins need cursor metadata to go through the same time and geometry mapping as video.
+   That is core to the product, and MLT would need deep custom services to do it.
+2. **Time model.** StudioApp stores integer ticks with rational timebases (ADR-006). MLT
+   positions are frame-based at the project frame rate, which fits poorly with mixed-rate
+   recording sources and sample-accurate audio.
+3. **GPU path.** We want one D3D11 renderer for preview and export, with explicit control over color,
+   alpha and resources. MLT's GPU support is not D3D11-native.
+4. **Toolchain.** We have not verified a supported MSVC build of MLT and its dependencies. As far as
+   we know, upstream Windows builds of MLT-based apps have relied on MinGW/MSYS2-style toolchains, and
+   the plan forbids mixing MinGW and MSVC binaries. This was **not tested**. It is a risk, not a proven
+   blocker.
+
+**Costs accepted.** We must build timeline evaluation, audio mixing, transitions and effects
+ourselves. Keep the scope small (Phase 8: fades and cross-dissolve first).
+
+**Not doing.** Building two engines in parallel, or using MLT only for export.
+
+---
+
+## ADR-004 — FFmpeg build source and licensing policy
+
+**Status:** Accepted as policy. The concrete build source is chosen in Phase 2.
+
+**Decision.**
+- The application uses the FFmpeg **libraries** (avformat, avcodec, avutil, swscale, swresample;
+  avfilter only when justified), from **one** reproducible build with recorded configure flags.
+- The development configuration is **LGPL**: no `--enable-gpl`, no `--enable-nonfree`. GPL encoders
+  such as libx264/libx265 are excluded.
+- H.264/HEVC output therefore goes through hardware encoders (NVENC, QSV, AMF) or Media Foundation
+  (`h264_mf`), and each is enabled only after runtime initialization succeeds.
+- The default candidate source is the vcpkg `ffmpeg` port with explicit features, to be
+  validated in Phase 2. If the port's features cannot express the needed configuration, use a
+  documented overlay port or build script.
+- The `ffmpeg.exe` found on this machine's `PATH` is used **only** as an independent diagnostic
+  probe. It is never linked, loaded or shipped (it is a GPL "full" build).
+
+**Consequences.** Some encoders will be missing from development builds. That is shown honestly in the UI.
+Codec patent and distribution questions stay open until before public release (plan §3).
+
+---
+
+## ADR-005 — Recording container: segmented Matroska per source
+
+**Status:** Accepted (implementation in Phases 3–5)
+
+**Decision.** A recording is a session folder containing:
+- a versioned manifest;
+- independently playable, segmented `.mkv` files for each source (screen, mic, system audio, webcam);
+- cursor event data;
+- a recovery journal.
+
+Completed segments must survive an unclean exit. A single MKV is allowed only as a temporary Phase 3
+proof. MP4 is only an export target.
+
+**Consequences.** The editor imports sessions as several linked sources (Phase 6/7). Segment
+boundaries need tests for gaps and overlaps.
+
+---
+
+## ADR-006 — Project time model: integer ticks with rational timebases
+
+**Status:** Accepted; foundation implemented (`studio::core::Rational`, `rescale`)
+
+**Decision.**
+- Persistent times are `int64` tick counts with an exact `Rational` timebase (seconds per tick).
+  For example 1001/30000 for 29.97 fps, 1/48000 for audio, 1/90000 for MPEG timestamps.
+  `double seconds` is never the persistent authority.
+- Converting between timebases uses `rescale()` with an explicit rounding mode. It is exact for
+  intermediates up to 128 bits and throws `std::overflow_error` instead of wrapping.
+- Intervals are half-open, `[start, end)`.
+- Separate strong types (capture clock, timeline, source time, frame index, sample index) are built on
+  top of this in Phase 1.
+
+**Consequences.** Fractional frame rates round-trip losslessly through nanoseconds (tested).
+Code must choose a rounding direction at every conversion boundary.
+
+---
+
+## ADR-007 — Toolchain, CRT and build interface
+
+**Status:** Accepted (2026-12-12)
+
+**Decision.**
+- x64 only. MSVC 14.52 (Visual Studio 2026 Community 18.12), C++20, Windows SDK 10.0.26100.0.
+- CMake ≥ 3.25 (VS-bundled 4.3.1) with Ninja (VS-bundled 1.13.2).
+  Presets: `windows-debug` and `windows-release`, each with configure, build and test presets.
+- **Dynamic CRT everywhere** (`/MD` Release, `/MDd` Debug), set through `CMAKE_MSVC_RUNTIME_LIBRARY`.
+  This matches the official Qt MSVC binaries and the vcpkg `x64-windows` triplet.
+- Our targets build with `/W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor`.
+  Third-party code is not affected.
+- vcpkg manifest mode through **Visual Studio's bundled vcpkg** (`VCPKG_ROOT` is set by the VS developer
+  environment). The bundled vcpkg has no built-in ports tree, so `vcpkg-configuration.json` pins
+  the default registry as a git registry at a fixed baseline commit.
+- Qt is not taken from vcpkg (plan §3: one owner per library). It comes from the official installer and is
+  found through the `Qt6_ROOT` environment variable (standard CMake `find_package` behavior).
+
+**Changes to the Visual Studio template.** The x86 presets were removed (x86 is out of scope). The
+`SegmentHeap.cmake` top-level include was removed because it depends on `VSINSTALLDIR` and would
+break terminal builds outside a VS shell. Edit-and-Continue debug info (CMP0141) was kept.
+The template `StudioApp/` hello-world folder was replaced by `src/app` and `src/core`.
+
+---
+
+## ADR-008 — Prerequisites are installed by the owner, not by scripts or the agent
+
+**Status:** Accepted (2026-12-12, owner instruction)
+
+**Decision.** Scripts and the coding agent only **detect** prerequisites and explain how to install
+them through the Visual Studio Installer, or through the official installer when Visual Studio cannot
+provide the item (Qt). Project-local vcpkg dependency restore runs as part of CMake configure in Visual
+Studio, triggered by the owner.
+
+**Consequences.** Some steps block on the owner. Those steps are listed in `docs/PROGRESS.md`
+under "Owner actions".

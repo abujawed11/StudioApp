@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "studioapp",
+  "version": "0.0.1",
+  "description": "Native Windows screen recorder and video editor",
+  "dependencies": [
+    "gtest"
+  ]
+}
