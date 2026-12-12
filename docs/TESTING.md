@@ -121,6 +121,7 @@ PENDING MANUAL VALIDATION (owner): import a real camera or phone video; live DPI
 | Real time over 2 s: 60/60 frames, 0 dropped, worst lag 19–23 ms, 0 underruns | ✅ | ✅ |
 | UI: Space plays, playhead follows, stops on the last frame; restart from the end; scrub pauses; pause holds | ✅ | ✅ (1 s in 1032 ms, 30 shown) |
 | Playback suite repeated 5 times | — | ✅ |
+| UI: on-screen player controls (Play/Pause and 6 navigation buttons clicked with the mouse; time label) | ✅ | ✅ |
 | App launch, exit code 0 | — | ✅ |
 
 PENDING MANUAL VALIDATION (owner): lip-sync on a real speech video for at least 1 minute; unplugging headphones while playing; Bluetooth output (higher latency).

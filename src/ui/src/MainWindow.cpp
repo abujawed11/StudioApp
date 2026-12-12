@@ -25,6 +25,11 @@
 #include <QScreen>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QPainter>
+#include <QPolygonF>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QThreadPool>
 #include <QUrl>
 
@@ -46,6 +51,40 @@ QString errorText(const Error& e) {
         default: return QObject::tr("The action could not be completed.");
     }
 }
+enum class TransportIcon { Start, Back, PrevFrame, Play, Pause, NextFrame, Forward, End };
+
+// Player icons painted in the palette's text colour, so they stay visible in dark and light
+// themes (the stock QStyle media icons are dark grey). Shapes are drawn in a 24x24 box.
+QIcon makeTransportIcon(TransportIcon kind, const QPalette& palette) {
+    const auto paint = [kind](QColor color) {
+        QPixmap pm(96, 96);  // large enough for 200% scaling; Qt scales down
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(4.0, 4.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        const auto tri = [&p](double x0, double x1, double h) {  // pointing right if x1 > x0
+            p.drawPolygon(QPolygonF{QPointF(x0, 12 - h), QPointF(x1, 12), QPointF(x0, 12 + h)});
+        };
+        const auto bar = [&p](double x, double h) { p.drawRect(QRectF(x, 12 - h, 2.2, 2 * h)); };
+        switch (kind) {
+            case TransportIcon::Play: tri(7, 19, 7.5); break;
+            case TransportIcon::Pause: p.drawRect(QRectF(6.5, 5, 4, 14)); p.drawRect(QRectF(13.5, 5, 4, 14)); break;
+            case TransportIcon::Start: bar(5, 6); tri(18, 8, 6); break;
+            case TransportIcon::End: tri(6, 16, 6); bar(16.8, 6); break;
+            case TransportIcon::Back: tri(12, 4, 6); tri(20, 12, 6); break;
+            case TransportIcon::Forward: tri(4, 12, 6); tri(12, 20, 6); break;
+            case TransportIcon::PrevFrame: bar(7, 5); tri(17, 10, 5); break;
+            case TransportIcon::NextFrame: tri(7, 14, 5); bar(14.8, 5); break;
+        }
+        return pm;
+    };
+    QIcon icon;
+    icon.addPixmap(paint(palette.color(QPalette::Active, QPalette::WindowText)), QIcon::Normal);
+    icon.addPixmap(paint(palette.color(QPalette::Disabled, QPalette::WindowText)), QIcon::Disabled);
+    return icon;
+}
 }  // namespace
 
 MainWindow::MainWindow(editor::EditorSession& session, Preferences& prefs, ThemeManager& theme, QWidget* parent)
@@ -59,11 +98,21 @@ MainWindow::MainWindow(editor::EditorSession& session, Preferences& prefs, Theme
     jobs_ = new QThreadPool(this);
     jobs_->setMaxThreadCount(2);
     preview_ = new PreviewWidget(session_, theme_, this);
-    setCentralWidget(preview_);
     playback_ = new PlaybackController(session_, *preview_, this);
     connect(playback_, &PlaybackController::playbackFailed, this, &MainWindow::showStatusError);
     createDocks();
     createMenus();
+
+    // Central area: the preview with the player controls underneath.
+    auto* central = new QWidget(this);
+    central->setObjectName(QStringLiteral("previewArea"));
+    auto* centralLayout = new QVBoxLayout(central);
+    centralLayout->setContentsMargins(0, 0, 0, 0);
+    centralLayout->setSpacing(0);
+    centralLayout->addWidget(preview_, 1);
+    centralLayout->addWidget(createTransportBar());
+    setCentralWidget(central);
+    connect(&session_, &editor::EditorSession::previewSourceChanged, this, &MainWindow::updateStatus);
 
     timecodeLabel_ = new QLabel(this);
     timecodeLabel_->setObjectName(QStringLiteral("timecodeLabel"));
@@ -249,6 +298,63 @@ void MainWindow::updateUndoActions() {
 void MainWindow::updateStatus() {
     const auto tc = QString::fromStdString(formatTimecode(session_.playhead().sinceOrigin(), session_.frameRate()));
     timecodeLabel_->setText(tr("%1 · Frame %2").arg(tc).arg(session_.playheadFrame().value));
+    if (transportTime_) {
+        const Duration total = session_.previewSourceLength().value_or(session_.contentEnd().sinceOrigin());
+        transportTime_->setText(QStringLiteral("%1 / %2").arg(
+            tc, QString::fromStdString(formatTimecode(total, session_.frameRate()))));
+    }
+}
+
+QWidget* MainWindow::createTransportBar() {
+    auto* bar = new QWidget(this);
+    bar->setObjectName(QStringLiteral("transportBar"));
+    bar->setAccessibleName(tr("Player controls"));
+    auto* row = new QHBoxLayout(bar);
+    row->setContentsMargins(8, 4, 8, 4);
+    row->setSpacing(2);
+
+    transportTime_ = new QLabel(bar);
+    transportTime_->setObjectName(QStringLiteral("transportTime"));
+    transportTime_->setAccessibleName(tr("Playhead time / length"));
+    QFont mono = transportTime_->font();
+    mono.setStyleHint(QFont::Monospace);
+    mono.setFamily(QStringLiteral("Consolas"));
+    transportTime_->setFont(mono);
+    row->addWidget(transportTime_);
+    row->addStretch(1);
+
+    // Each button shows one of the Playback menu actions, so enabled state, shortcut and
+    // tooltip stay identical. No focus: the keyboard keeps driving the timeline.
+    const auto button = [&](const char* actionName, const char* buttonName, TransportIcon icon) {
+        auto* action = findChild<QAction*>(QString::fromLatin1(actionName));
+        Q_ASSERT(action);
+        transportIcons_.push_back({action, static_cast<int>(icon)});
+        auto* b = new QToolButton(bar);
+        b->setObjectName(QString::fromLatin1(buttonName));
+        b->setDefaultAction(action);
+        b->setAutoRaise(true);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setIconSize(QSize(20, 20));
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        row->addWidget(b);
+        return b;
+    };
+    button("actionGoToStart", "transportStart", TransportIcon::Start);
+    button("actionBackOneSecond", "transportBack", TransportIcon::Back);
+    button("actionPreviousFrame", "transportPrevFrame", TransportIcon::PrevFrame);
+    button("actionPlayPause", "transportPlay", TransportIcon::Play)->setIconSize(QSize(28, 28));
+    button("actionNextFrame", "transportNextFrame", TransportIcon::NextFrame);
+    button("actionForwardOneSecond", "transportForward", TransportIcon::Forward);
+    button("actionGoToEnd", "transportEnd", TransportIcon::End);
+    row->addStretch(1);
+    // Balances the time label so the buttons stay centred under the preview.
+    auto* balance = new QWidget(bar);
+    balance->setFixedWidth(transportTime_->fontMetrics().horizontalAdvance(QStringLiteral("00:00:00;00 / 00:00:00;00")));
+    transportTime_->setMinimumWidth(balance->width());
+    row->addWidget(balance);
+    updateTransportIcons();
+    connect(&theme_, &ThemeManager::themeChanged, this, &MainWindow::updateTransportIcons);
+    return bar;  // the constructor fills the time label (updateStatus) once the status bar exists
 }
 
 void MainWindow::showStatusError(const QString& text) {
@@ -401,9 +507,17 @@ void MainWindow::updatePlayAction() {
     if (!playPause_ || !playback_) return;
     const bool playing = playback_->isPlaying();
     playPause_->setText(playing ? tr("&Pause") : tr("&Play"));
+    playPause_->setIcon(makeTransportIcon(playing ? TransportIcon::Pause : TransportIcon::Play, palette()));
     playPause_->setEnabled(playback_->canPlay());
     playPause_->setToolTip(playback_->canPlay() ? (playing ? tr("Pause (Space)") : tr("Play from the playhead (Space)"))
                                                 : tr("Import media to play it"));
+}
+
+void MainWindow::updateTransportIcons() {
+    for (const auto& [action, kind] : transportIcons_) {
+        action->setIcon(makeTransportIcon(static_cast<TransportIcon>(kind), palette()));
+    }
+    updatePlayAction();  // play/pause icon depends on state
 }
 
 void MainWindow::activateMedia(int row) {

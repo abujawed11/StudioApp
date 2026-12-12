@@ -23,6 +23,8 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QToolButton>
+#include <QLabel>
 #include <QtTest>
 
 #include <filesystem>
@@ -459,14 +461,41 @@ void UiTests::playbackPlaysPausesAndStopsAtEnd() {
     QTRY_COMPARE_WITH_TIMEOUT(preview->displayedFrameTime(),
                               std::optional<SourceTime>(SourceTime::fromOffset(frameStart(FrameIndex{20}, spec.frameRate))), 5000);
 
-    // Space toggles: play, then pause keeps the playhead where playback was.
-    play->trigger();
+    // The on-screen player controls: clicking Play plays, clicking again pauses and holds the playhead.
+    auto* bar = w.findChild<QWidget*>(QStringLiteral("transportBar"));
+    QVERIFY(bar && bar->isVisible());
+    auto* playButton = bar->findChild<QToolButton*>(QStringLiteral("transportPlay"));
+    QVERIFY(playButton && playButton->defaultAction() == play && playButton->isEnabled());
+    QTest::mouseClick(playButton, Qt::LeftButton);
+    QVERIFY(controller->isPlaying());
     QTRY_VERIFY_WITH_TIMEOUT(session.playheadFrame().value >= 23, 3000);
-    play->trigger();
+    QTest::mouseClick(playButton, Qt::LeftButton);
     QVERIFY(!controller->isPlaying());
     const auto pausedAt = session.playheadFrame();
     QTest::qWait(150);
     QCOMPARE(session.playheadFrame(), pausedAt);
+
+    // The other buttons step and jump; the time label shows playhead / length.
+    const auto click = [&](const char* name) {
+        auto* b = bar->findChild<QToolButton*>(QString::fromLatin1(name));
+        QVERIFY2(b && b->isEnabled(), name);
+        QTest::mouseClick(b, Qt::LeftButton);
+    };
+    click("transportStart");
+    QCOMPARE(session.playheadFrame().value, 0);
+    click("transportNextFrame");
+    QCOMPARE(session.playheadFrame().value, 1);
+    click("transportForward");
+    QCOMPARE(session.playheadFrame().value, 31);  // 1 s later (the playhead may pass the media end)
+    click("transportPrevFrame");
+    QCOMPARE(session.playheadFrame().value, 30);
+    click("transportBack");
+    QCOMPARE(session.playheadFrame().value, 0);
+    click("transportEnd");
+    QCOMPARE(session.playhead(), session.contentEnd());
+    auto* time = bar->findChild<QLabel*>(QStringLiteral("transportTime"));
+    QVERIFY(time);
+    QVERIFY2(time->text().endsWith(QStringLiteral(" / 00:00:01;00")), qPrintable(time->text()));
     w.close();
 }
 

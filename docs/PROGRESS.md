@@ -150,6 +150,11 @@ tolerances. Resource usage stays bounded during repeated seeks. The memory part 
   - `openPlayback()` chooses the device, or the silent clock with a note.
 - **UI:**
   - **Playback > Play / Pause (Space)** is enabled once a file is open; the menu text switches between Play and Pause.
+  - **Player controls under the preview** (added after the owner pointed out they were missing):
+    - Buttons: Go to Start, Back 1 s, Previous Frame, Play/Pause, Next Frame, Forward 1 s, Go to End.
+    - Each button shows the Playback menu action, so its enabled state, shortcut and tooltip are the same as the menu's.
+    - Icons are drawn in the theme's text colour and redrawn when the theme changes. The buttons take no keyboard focus, so the keyboard keeps driving the timeline.
+    - The "playhead / length" timecode is on the left.
   - `PlaybackController`: a 4 ms precise timer shows due frames straight on the D3D surface and moves the playhead.
   - Any user playhead move (scrub, arrows, Home/End) pauses playback.
   - At the end, playback stops on the last frame; Play at the end restarts from 0.
@@ -171,6 +176,7 @@ tolerances. Resource usage stays bounded during repeated seeks. The memory part 
     - Pause freezes the clock; 20 restarts work.
     - The end is clamped. Video-only and audio-only files both play.
   - **UI (Release):** played a 1 s clip in 1032 ms (30 shown, 0 dropped). Play at the end restarts; a scrub pauses and shows the scrubbed frame; pause holds the playhead.
+  - **Player controls:** mouse clicks on the on-screen Play button play and pause. Start, Next Frame, Forward 1 s, Previous Frame, Back 1 s and End move the playhead as expected. The time label reads "… / 00:00:01;00". Checked by screenshot in the dark theme.
   - The app launches and exits with code 0.
 - **Owner check (manual):** open a real video with speech, press Space, and watch the lips against the sound for at least 1 minute. Pause and resume, scrub while playing, and unplug headphones while playing.
 

@@ -7,6 +7,7 @@
 #include <QMainWindow>
 #include <QStringList>
 
+#include <utility>
 #include <vector>
 
 class QAction;
@@ -70,6 +71,8 @@ private:
     void finishImport(const QString& path, const core::Result<media::MediaInfo>& probed);
     void activateMedia(int row);
     void updatePlayAction();
+    QWidget* createTransportBar();
+    void updateTransportIcons();
 
     struct MediaEntry {
         QString path;
@@ -83,6 +86,8 @@ private:
     PreviewWidget* preview_ = nullptr;
     PlaybackController* playback_ = nullptr;
     QAction* playPause_ = nullptr;
+    QLabel* transportTime_ = nullptr;
+    std::vector<std::pair<QAction*, int>> transportIcons_;  // action, icon kind
     MediaBinPanel* mediaBin_ = nullptr;
     QThreadPool* jobs_ = nullptr;  // import / open work; waited for in the destructor
     std::vector<MediaEntry> media_;
