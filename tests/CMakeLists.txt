@@ -2,7 +2,11 @@ find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
 add_executable(studio_core_tests
+  unit/core/command_test.cpp
+  unit/core/foundation_test.cpp
   unit/core/rational_test.cpp
+  unit/core/time_test.cpp
+  unit/core/timecode_test.cpp
 )
 target_link_libraries(studio_core_tests PRIVATE
   studio::core
@@ -14,3 +18,25 @@ target_link_libraries(studio_core_tests PRIVATE
 # PRE_TEST: discover at ctest time, after vcpkg has copied gtest DLLs next to
 # the executable, instead of running the binary as a post-build step.
 gtest_discover_tests(studio_core_tests DISCOVERY_MODE PRE_TEST)
+
+if(STUDIOAPP_BUILD_APP)
+  # Qt Test suite for the editor session and widgets. Shows real windows briefly.
+  function(studio_add_qt_test name)
+    qt_add_executable(${name} ${ARGN} ${STUDIOAPP_MANIFEST})
+    target_link_libraries(${name} PRIVATE studio_build_flags Qt6::Test)
+    add_custom_command(TARGET ${name} POST_BUILD
+      COMMAND Qt6::windeployqt --verbose 0 --no-translations --no-compiler-runtime
+              --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw
+              --no-quick-import --no-ffmpeg "$<TARGET_FILE:${name}>"
+      COMMENT "windeployqt: deploying Qt runtime for ${name}"
+      VERBATIM
+    )
+    add_test(NAME ${name} COMMAND ${name})
+  endfunction()
+
+  studio_add_qt_test(studio_ui_tests ui/ui_test.cpp)
+  target_link_libraries(studio_ui_tests PRIVATE studio::ui)
+
+  studio_add_qt_test(studio_logging_tests ui/logging_test.cpp)
+  target_link_libraries(studio_logging_tests PRIVATE studio::logging)
+endif()

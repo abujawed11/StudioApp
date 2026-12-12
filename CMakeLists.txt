@@ -7,7 +7,7 @@ if(POLICY CMP0141)
       "$<IF:$<CXX_COMPILER_ID:MSVC>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
 endif()
 
-project(StudioApp VERSION 0.0.1 LANGUAGES CXX)
+project(StudioApp VERSION 0.1.0 LANGUAGES CXX)
 
 option(STUDIOAPP_BUILD_APP   "Build the Qt desktop application" ON)
 option(STUDIOAPP_BUILD_TESTS "Build unit tests (needs GoogleTest from vcpkg)" ON)
@@ -32,6 +32,23 @@ endif()
 add_subdirectory(src/core)
 
 if(STUDIOAPP_BUILD_APP)
+  find_package(Qt6 6.12 COMPONENTS Core Gui Widgets Test)
+  if(NOT Qt6_FOUND)
+    message(FATAL_ERROR
+      "Qt 6.12 (Core, Gui, Widgets, Test; MSVC x64 kit) was not found.\n"
+      "Install it with the official Qt Online Installer and set the environment variable\n"
+      "  Qt6_ROOT=<Qt install>/6.12.x/msvc2022_64\n"
+      "then restart Visual Studio. See docs/BUILD_WINDOWS.md.\n"
+      "To build only the core library and tests, configure with -DSTUDIOAPP_BUILD_APP=OFF.")
+  endif()
+  qt_standard_project_setup()
+
+  # Process manifest (UTF-8 code page, long paths) for every executable (ADR-009).
+  set(STUDIOAPP_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/resources/windows/StudioApp.manifest")
+
+  add_subdirectory(src/logging)
+  add_subdirectory(src/editor)
+  add_subdirectory(src/ui)
   add_subdirectory(src/app)
 endif()
 

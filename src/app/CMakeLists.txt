@@ -1,23 +1,12 @@
-find_package(Qt6 6.12 COMPONENTS Widgets)
-
-if(NOT Qt6_FOUND)
-  message(FATAL_ERROR
-    "Qt 6.12 (Widgets, MSVC x64 kit) was not found.\n"
-    "Install it with the official Qt Online Installer and set the environment variable\n"
-    "  Qt6_ROOT=<Qt install>/6.12.x/msvc2026_64   (or msvc2022_64)\n"
-    "then restart Visual Studio. See docs/BUILD_WINDOWS.md.\n"
-    "To build only the core library and tests, configure with -DSTUDIOAPP_BUILD_APP=OFF.")
-endif()
-
-qt_standard_project_setup()
-
 qt_add_executable(StudioApp WIN32
   main.cpp
+  ${STUDIOAPP_MANIFEST}
 )
+target_compile_definitions(StudioApp PRIVATE STUDIOAPP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(StudioApp PRIVATE
-  studio::core
+  studio::ui
+  studio::logging
   studio_build_flags
-  Qt6::Widgets
 )
 
 # Development runs: copy the matching Qt DLLs and plugins next to the exe so it
