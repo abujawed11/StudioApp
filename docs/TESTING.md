@@ -13,7 +13,19 @@ In Visual Studio, use **Test → Test Explorer**. The Google Test adapter is ins
 
 | Suite | Target | Covers |
 |---|---|---|
-| `Rational.*`, `Rescale.*` | `studio_core_tests` | Normalization, invalid input, rounding modes at fractional fps, negative values, halfway cases, exact conversions, 24 h durations, lossless frame↔ns round trip (−1000…200 000 frames at 29.97), 128-bit intermediates, overflow detection |
+| `Rational.*`, `Rescale.*` | `studio_core_tests` (GoogleTest) | Normalization, invalid input, rounding modes at fractional fps, negative values, halfway cases, exact conversions, 24 h durations, lossless frame↔ns round trip (−1000…200 000 frames at 29.97), 128-bit intermediates, overflow detection |
+| `Duration.*`, `TimePoint.*`, `TimeRange.*`, `FrameRate.*`, `Frames.*`, `Samples.*` | `studio_core_tests` | Exactness of all common frame and sample rates in flicks, checked arithmetic, distinct time domains (compile-time), half-open ranges (touching, empty, intersection), frame lookup at 29.97 across 5050 frames, nearest rounding, 4 h sample positions |
+| `Timecode.*` | `studio_core_tests` | Whole and fractional rates, wall-clock display at 29.97, negative values, 3-digit frames at 120 fps, 100 h |
+| `Uuid.*`, `Id.*`, `Result.*`, `Cancellation.*` | `studio_core_tests` | v4 bits and uniqueness (10k), strict parsing, typed IDs, Result value/error access, cross-thread cancellation |
+| `CommandHistory.*`, `MarkerSet.*`, `MarkerCommands.*` | `studio_core_tests` | Undo/redo, redo branch discard, failed commands not recorded, clean-state tracking including unreachable states, bounded history, notifications, sorted markers, **2000-step random add/remove/undo/redo property test** checking every undo restores the identical earlier state |
+| `UiTests` (10 functions) | `studio_ui_tests` (Qt Test) | Viewport time↔pixel mapping, zoom anchor, readable tick steps; preferences round trip; playhead frame snapping and clamping; session marker undo/redo/selection; menu actions wired, planned actions visibly disabled, **no duplicate shortcuts**; main window renders with the preview larger than the timeline; diagnostics report |
+| `LoggingTests` | `studio_logging_tests` (Qt Test) | Log file in a **Hindi-named folder**, Qt messages routed with levels, verbose switch, Hindi text round trip, unwritable location reported without crashing |
+
+### Layout review at several scale factors
+
+`studio_ui_tests mainWindowRenders` saves a PNG when `STUDIOAPP_SCREENSHOT_DIR` is set. To simulate scaling:
+`QT_ENABLE_HIGHDPI_SCALING=0` plus `QT_SCALE_FACTOR=1.5` or `2`. Without these variables it uses the native 125%.
+This **simulates** scale factors inside Qt. It does not replace changing the Windows display scale.
 
 ## Evidence log
 
@@ -41,6 +53,20 @@ The owner configured both presets in Visual Studio (vcpkg restore). The commands
 | Launch from Visual Studio (F5) | ✅ confirmed by owner | — |
 
 Not verified yet (Phase 1): behavior at 100%, 150% and 200% scaling (the machine runs at 125%), and keyboard navigation.
+
+### 2026-12-12: Phase 1 verification
+
+Environment as in Phase 0, plus spdlog 1.17.0 and fmt 12.2.1 (restored by the owner in VS).
+
+| Check | windows-debug | windows-release |
+|---|---|---|
+| Build, `/W4`, no warnings | ✅ | ✅ |
+| `ctest`: 37 core + `studio_ui_tests` + `studio_logging_tests` | ✅ 39/39 | ✅ 39/39 |
+| App launch → log written to `%LOCALAPPDATA%\StudioApp\logs`, clean exit code 0 | — | ✅ |
+| Rendered layout at 100%, 125% (native), 150%, 200% (Qt-simulated): no clipped controls, preview taller than timeline (asserted) | ✅ reviewed by screenshot | — |
+
+Pending manual validation: changing the real Windows display scale (100%, 150%, 200%) with the app running,
+including moving between monitors, and a full keyboard-only pass. Both need the owner at the machine.
 
 ## Manual Windows checks
 

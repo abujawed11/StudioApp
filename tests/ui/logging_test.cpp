@@ -4,6 +4,7 @@
 #include "studio/logging/Logging.h"
 
 #include <QFile>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -43,11 +44,16 @@ void LoggingTests::writesToUnicodeFolderAndRoutesQtMessages() {
     qWarning("warning नमस्ते");  // flushes (flush_on warn)
     studio::logging::shutdown();
 
-    const QByteArray log = readAll(dir / "studioapp.log");
-    QVERIFY(log.contains("[info] info line 1"));
-    QVERIFY(!log.contains("debug line hidden"));
-    QVERIFY(log.contains("[debug] debug line shown"));
-    QVERIFY(log.contains(QStringLiteral("[warning] warning नमस्ते").toUtf8()));
+    // Line format: [date time] [level] [tTHREAD] message
+    const QString log = QString::fromUtf8(readAll(dir / "studioapp.log"));
+    const auto hasLine = [&](const QString& level, const QString& text) {
+        return log.contains(QRegularExpression(QStringLiteral(R"(\[%1\] \[t\d+\] %2)")
+                                                   .arg(QRegularExpression::escape(level), QRegularExpression::escape(text))));
+    };
+    QVERIFY2(hasLine(QStringLiteral("info"), QStringLiteral("info line 1")), qPrintable(log));
+    QVERIFY(!log.contains(QStringLiteral("debug line hidden")));
+    QVERIFY(hasLine(QStringLiteral("debug"), QStringLiteral("debug line shown")));
+    QVERIFY(hasLine(QStringLiteral("warning"), QStringLiteral("warning नमस्ते")));
 }
 
 void LoggingTests::reportsUnwritableLocation() {

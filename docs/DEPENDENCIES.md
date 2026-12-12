@@ -26,7 +26,8 @@ installed or not yet verified on this machine.
 | GoogleTest | **1.18.0** | vcpkg `gtest` at the pinned baseline | BSD-3-Clause | No, tests only | Restored by VS configure 2026-12-12 |
 | FFmpeg libraries | — | To be chosen in Phase 2 (ADR-004) | LGPL configuration only | Yes | Not added |
 | nlohmann/json | — | vcpkg | MIT | Yes | Not added (Phase 6) |
-| spdlog | — | vcpkg | MIT | Yes | Not added (Phase 1) |
+| spdlog | **1.17.0#1** | vcpkg `spdlog` at the pinned baseline (compiled library) | MIT | Yes | Restored by VS configure 2026-12-12 |
+| fmt | **12.2.1** | vcpkg, a dependency of spdlog | MIT | Yes | Restored by VS configure 2026-12-12 |
 
 ## Tools present on the machine but not part of the build
 
@@ -37,7 +38,11 @@ installed or not yet verified on this machine.
 | `windeployqt` | Qt 6.12.1 | Post-build step on `StudioApp` copies the Qt DLLs and plugins next to the exe for development runs. Not a release packaging step |
 
 Qt modules currently deployed by `windeployqt` for the app: Core, Gui, Widgets, plus Network and Svg pulled in by
-plugins (TLS/network-information, SVG icon engine). Review this list in Phase 13 for packaging and licensing.
+plugins (TLS/network-information, SVG icon engine). Tests also use Qt Test. Review this list in Phase 13 for packaging and licensing.
+
+Runtime data locations (outside the repository):
+- Preferences: `%APPDATA%\StudioApp\StudioApp.ini`
+- Logs: `%LOCALAPPDATA%\StudioApp\logs\studioapp.log` (rotating, 5 MB × 5 files maximum)
 
 ## Licensing inventory (open items before any distribution)
 

@@ -26,12 +26,20 @@ Without Qt: configure with `-DSTUDIOAPP_BUILD_APP=OFF`.
 
 ## Layout
 
-- `src/core`: portable domain code (time, IDs, edit model). No Qt widgets, devices or codecs.
-- `src/app`: Qt application.
-- `tests/unit`: GoogleTest suites, registered with CTest.
+- `src/core`: portable domain code (time, IDs, Result, cancellation, commands, markers). No Qt.
+- `src/editor`: `EditorSession` (QtCore): playhead, selection, undo orchestration.
+- `src/logging`: spdlog setup + Qt message routing (the only spdlog user).
+- `src/ui`: Qt Widgets (main window, panels, timeline, dialogs, theme, preferences).
+- `src/app`: `main.cpp` only.
+- `tests/unit`: GoogleTest (core). `tests/ui`: Qt Test (session, widgets, logging).
+- Executables land in `out/build/<preset>/` (build root). All executables embed `resources/windows/StudioApp.manifest` (UTF-8 code page).
 
 ## Conventions
 
 - Persistent time: `int64` ticks + `studio::core::Rational` timebase. Convert with `rescale()` and an explicit rounding mode. Half-open intervals.
+- Internal time unit is the flick (1/705,600,000 s). `TimelineTime`, `SourceTime` and `CaptureTime` are distinct types.
+- Expected failures return `core::Result<T>`. Every document change goes through `CommandHistory`.
+- Disabled planned features: `makePlannedAction` with a "Planned: …" tooltip. Never an enabled control that does nothing.
+- In QTest, compare `core::ErrorCode` with `QVERIFY(a == b)`, not `QCOMPARE` (an ADL `toString` clash).
 - One CRT: dynamic `/MD` and `/MDd`. x64 only.
 - Our targets link `studio_build_flags` (`/W4 /permissive- /utf-8`). Keep new code warning-free.

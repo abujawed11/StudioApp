@@ -131,7 +131,24 @@ Code must choose a rounding direction at every conversion boundary.
 
 ---
 
-## ADR-007 — Toolchain, CRT and build interface
+## ADR-006a: Internal time unit is the flick (amends ADR-006)
+
+**Status:** Accepted (2026-12-12, Phase 1)
+
+**Decision.** `Duration` and `TimePoint<Domain>` store int64 **flicks** (1/705,600,000 s). This is a
+fixed rational timebase, consistent with ADR-006. Every common frame rate (23.976 to 240, including the
+NTSC 1000/1001 rates) and every common audio rate (8 kHz to 192 kHz) has an exact integer frame or
+sample duration (tested). The int64 range is about ±414 years. Values in other timebases (FFmpeg
+streams, QPC) enter through `Duration::fromTicks()` with explicit rounding. Timeline, source and capture
+positions are distinct types (`TimelineTime`, `SourceTime`, `CaptureTime`) that do not convert into each other.
+
+**Consequences.** One integer comparison orders any two times in a domain. Unusual timebases
+(e.g. 1/1,000,000 µs) round to the nearest flick, which is below 2 ns. Where bit-exact source timestamps
+matter (demux), keep the native pts alongside.
+
+---
+
+## ADR-007: Toolchain, CRT and build interface
 
 **Status:** Accepted (2026-12-12)
 
@@ -171,3 +188,41 @@ Studio, triggered by the owner.
 
 **Consequences.** Some steps block on the owner. Those steps are listed in `docs/PROGRESS.md`
 under "Owner actions".
+
+---
+
+## ADR-009: UTF-8 process code page through the application manifest
+
+**Status:** Accepted (2026-12-12, Phase 1)
+
+**Context.** C/C++ libraries (spdlog now, FFmpeg later) open files with narrow `char` paths. On Windows
+these use the ANSI code page, which cannot represent arbitrary Unicode such as Hindi user or folder names.
+The plan requires Unicode paths to work.
+
+**Decision.** Every StudioApp executable, tests included, embeds `resources/windows/StudioApp.manifest`
+with `<activeCodePage>UTF-8</activeCodePage>`, plus `longPathAware` and the Windows 10/11 `supportedOS`
+entry. Narrow paths passed to libraries are UTF-8. Qt code continues to use QString, which is UTF-16.
+
+**Evidence.** `studio_logging_tests` creates and writes a log under a folder named `लॉग फ़ाइलें`
+and reads Hindi text back (passing in Debug and Release).
+
+**Consequences.** Requires Windows 10 1903 or later, which is within the Windows 11 support baseline.
+Code must not assume narrow strings are in the ANSI code page.
+
+---
+
+## ADR-010: Own command history instead of QUndoStack; module layout
+
+**Status:** Accepted (2026-12-12, Phase 1)
+
+**Decision.**
+- Undo/redo is `studio::core::CommandHistory`, which is Qt-free. Commands return `Result<void>`
+  from `apply()`; a failed apply is not recorded. The history is bounded (default 500 steps) and tracks
+  the clean/saved state, including when that state becomes unreachable. `QUndoStack` lives in QtGui,
+  and the edit model must stay testable without Qt.
+- Libraries: `studio_core` (no Qt), `studio_editor` (QtCore: session, signals), `studio_logging` (the
+  only target that links spdlog), `studio_ui` (Widgets), and the thin `StudioApp` executable.
+- Error handling: expected failures use `core::Result<T>` (a small stand-in for C++23 `std::expected`).
+  Programming errors throw. `Error::message` is technical text for logs; the UI maps codes to user text.
+- `qt_standard_project_setup()` (Qt 6.12) places every executable in the build root, so the app, the
+  tests and the deployed Qt DLLs share one folder.
