@@ -1,3 +1,4 @@
+#include "studio/media/AsyncFrameReader.h"
 #include "studio/media/FfmpegLog.h"
 #include "studio/media/MediaInfo.h"
 #include "studio/media/Readers.h"
@@ -8,7 +9,9 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -355,4 +358,54 @@ TEST(FfmpegLogRouting, WarningsReachTheSink) {
         found = found || l.find("score") != std::string::npos;
     }
     EXPECT_TRUE(found);
+}
+
+// Scrubbing: a burst of requests is coalesced (latest wins), the last request is
+// always answered, and every answered frame matches its request.
+TEST_F(DecodeTest, AsyncReaderAnswersLatestRequest) {
+    media::TestPatternSpec spec;
+    spec.width = 640;  // bar positions for 80 distinct frames
+    spec.height = 64;
+    spec.audio = false;
+    spec.duration = Duration::fromSeconds(2);
+    const auto path = fixture("async.mp4", spec);
+    auto opened = media::VideoReader::open(path);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<std::pair<std::uint64_t, std::int64_t>> answered;  // request id -> bar frame index
+    std::atomic<int> errors{0};
+    std::vector<std::int64_t> requestedFrame(1, -1);  // index = request id
+
+    media::AsyncFrameReader async(std::move(opened).value(), [&](std::uint64_t id, core::Result<media::VideoFrame> f) {
+        if (!f.ok()) {
+            ++errors;
+            return;
+        }
+        const std::int64_t bar = barFrameIndex(f.value());
+        std::lock_guard lock(m);
+        answered.emplace_back(id, bar);
+        cv.notify_all();
+    });
+
+    std::uint64_t last = 0;
+    for (std::int64_t i = 0; i < 60; ++i) {
+        const std::int64_t frame = (i * 7) % 60;
+        {
+            std::lock_guard lock(m);
+            requestedFrame.push_back(frame);
+        }
+        last = async.request(at(FrameIndex{frame}, spec.frameRate));
+        ASSERT_EQ(last, static_cast<std::uint64_t>(i + 1));
+    }
+    std::unique_lock lock(m);
+    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(10), [&] { return !answered.empty() && answered.back().first == last; }));
+    EXPECT_EQ(errors.load(), 0);
+    for (const auto& [id, bar] : answered) {
+        EXPECT_EQ(bar, requestedFrame[static_cast<std::size_t>(id)]) << "request " << id;
+    }
+    std::cout << "[decode] async: 60 requests, " << answered.size() << " decoded, " << async.droppedRequests()
+              << " replaced before decoding\n";
+    EXPECT_EQ(answered.size() + async.droppedRequests(), 60u);
 }

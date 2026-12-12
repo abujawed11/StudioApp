@@ -37,6 +37,9 @@ void logStartup() {
 int main(int argc, char* argv[]) {
     // Qt 6 is per-monitor DPI aware (v2) by default; fractional scale factors
     // (125%, 150%) are passed through unrounded.
+    // The preview's D3D11 surface is a native child window; keep its siblings
+    // (docks, panels) as ordinary Qt widgets (ADR-002).
+    QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("StudioApp"));
     QApplication::setOrganizationName(QStringLiteral("StudioApp"));

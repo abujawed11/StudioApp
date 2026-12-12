@@ -6,18 +6,24 @@
 #include "studio/core/Timecode.h"
 #include "studio/editor/EditorSession.h"
 #include "studio/ui/Dialogs.h"
+#include "studio/media/TestPattern.h"
 #include "studio/ui/MainWindow.h"
+#include "studio/ui/Panels.h"
+#include "studio/ui/Preview.h"
 #include "studio/ui/Preferences.h"
 #include "studio/ui/Theme.h"
 #include "studio/ui/TimelineViewport.h"
 
 #include <QAction>
 #include <QDockWidget>
+#include <QFile>
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <filesystem>
 
 using namespace studio;
 using namespace studio::core;
@@ -26,6 +32,7 @@ class UiTests final : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void viewportMapsTimeAndPixels();
     void viewportZoomKeepsAnchorFixed();
     void viewportTickStepIsNiceAndReadable();
@@ -36,6 +43,9 @@ private slots:
     void mainWindowShortcutsDoNotConflict();
     void mainWindowRenders();
     void diagnosticsReportListsScreens();
+    void sessionPreviewSourceExtendsContent();
+    void importShowsFramesInPreview();
+    void importReportsUnsupportedFiles();
 };
 
 namespace {
@@ -164,7 +174,7 @@ void UiTests::mainWindowActionsAreWired() {
 
     // Planned features are visibly disabled.
     for (const char* planned : {"actionNewProject", "actionOpenProject", "actionSave", "actionSaveAs",
-                                "actionNewRecording", "actionImportMedia", "actionPlayPause"}) {
+                                "actionNewRecording", "actionPlayPause"}) {
         QVERIFY2(!action(planned)->isEnabled(), planned);
         QVERIFY2(action(planned)->toolTip().startsWith(QStringLiteral("Planned")), planned);
     }
@@ -276,6 +286,114 @@ void UiTests::diagnosticsReportListsScreens() {
     QVERIFY(report.contains(prefs.storageLocation()));
     QVERIFY(report.contains(QStringLiteral("C:/logs/studioapp.log")));
     QVERIFY(ui::buildDiagnosticsReport(prefs, QString()).contains(QStringLiteral("(unavailable)")));
+}
+
+void UiTests::initTestCase() {
+    QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);  // as in main.cpp
+}
+
+void UiTests::sessionPreviewSourceExtendsContent() {
+    editor::EditorSession s;
+    QSignalSpy spy(&s, &editor::EditorSession::previewSourceChanged);
+    QCOMPARE(s.contentEnd(), TimelineTime::origin());
+    s.setPreviewSource(QStringLiteral("clip.mp4"), Duration::fromSeconds(2));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(s.contentEnd().sinceOrigin(), frameStart(FrameIndex{59}, s.frameRate()));  // last frame of 2 s at 30 fps
+    s.setPreviewSource(QStringLiteral("clip.mp4"), Duration::fromSeconds(2));
+    QCOMPARE(spy.count(), 1);  // unchanged: no signal
+    s.setPreviewSource(QString(), Duration::fromSeconds(5));  // empty name clears
+    QVERIFY(!s.previewSourceLength().has_value());
+    QCOMPARE(s.contentEnd(), TimelineTime::origin());
+}
+
+void UiTests::importShowsFramesInPreview() {
+    QTemporaryDir dir;
+    QSettings settings(dir.filePath(QStringLiteral("prefs.ini")), QSettings::IniFormat);
+    ui::Preferences prefs(settings);
+    ui::ThemeManager theme;
+    editor::EditorSession session;
+
+    media::TestPatternSpec spec;  // 320x180, 30 fps, 1 s, with audio
+    const QString clip = dir.filePath(QStringLiteral("clip.mp4"));
+    QVERIFY(media::writeTestPattern(std::filesystem::path(clip.toStdU16String()), spec).ok());
+
+    ui::MainWindow w(session, prefs, theme);
+    auto* action = w.findChild<QAction*>(QStringLiteral("actionImportMedia"));
+    QVERIFY(action && action->isEnabled());
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+    QSignalSpy imported(&w, &ui::MainWindow::importFinished);
+    QSignalSpy ready(&w, &ui::MainWindow::previewSourceReady);
+    w.importMedia({clip});
+    QVERIFY(imported.wait(10000));
+    QCOMPARE(imported.front().front().toBool(), true);
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+    QCOMPARE(ready.front().front().toBool(), true);
+
+    auto* bin = w.findChild<ui::MediaBinPanel*>(QStringLiteral("mediaBin"));
+    QVERIFY(bin);
+    QCOMPARE(bin->count(), 1);
+    QCOMPARE(bin->current(), 0);
+    QCOMPARE(session.previewSourceName(), QStringLiteral("clip.mp4"));
+    QCOMPARE(session.previewSourceLength(), std::optional<Duration>(Duration::fromSeconds(1)));
+    QCOMPARE(session.contentEnd().sinceOrigin(), frameStart(FrameIndex{29}, session.frameRate()));
+
+    auto* preview = w.findChild<ui::PreviewWidget*>(QStringLiteral("preview"));
+    QVERIFY(preview);
+    QTRY_VERIFY_WITH_TIMEOUT(preview->displayedFrameTime().has_value(), 10000);
+    QVERIFY2(preview->showsVideo(), qPrintable(preview->rendererStatus()));
+    QCOMPARE(*preview->displayedFrameTime(), SourceTime::origin());
+    qInfo("preview renderer: %s", qPrintable(preview->rendererStatus()));
+
+    // Scrub: every request is answered with the frame at the playhead.
+    for (const std::int64_t frame : {15, 3, 29, 0, 22}) {
+        session.setPlayhead(TimelineTime::fromOffset(frameStart(FrameIndex{frame}, session.frameRate())));
+        QTRY_COMPARE_WITH_TIMEOUT(preview->displayedFrameTime(),
+                                  std::optional<SourceTime>(SourceTime::fromOffset(frameStart(FrameIndex{frame}, spec.frameRate))),
+                                  5000);
+    }
+    // Past the end: nothing is drawn, and the preview keeps working afterwards.
+    session.setPlayhead(TimelineTime::fromOffset(Duration::fromSeconds(3)));
+    QTRY_VERIFY_WITH_TIMEOUT(!preview->displayedFrameTime().has_value(), 5000);
+    session.setPlayhead(TimelineTime::origin());
+    QTRY_VERIFY_WITH_TIMEOUT(preview->displayedFrameTime().has_value(), 5000);
+
+    // The D3D surface presented frames into its own window, at physical-pixel size.
+    auto* surface = w.findChild<ui::VideoSurface*>(QStringLiteral("videoSurface"));
+    QVERIFY(surface);
+    QVERIFY(surface->presentCount() > 0);
+    QCOMPARE(surface->pixelSize().width(), qRound(surface->width() * surface->devicePixelRatio()));
+
+    // Resizing the window resizes the swap chain without errors.
+    const int before = surface->presentCount();
+    w.resize(w.width() - 120, w.height() - 80);
+    QTRY_VERIFY_WITH_TIMEOUT(surface->presentCount() > before, 5000);
+    QVERIFY(preview->showsVideo());
+    w.close();
+}
+
+void UiTests::importReportsUnsupportedFiles() {
+    QTemporaryDir dir;
+    QSettings settings(dir.filePath(QStringLiteral("prefs.ini")), QSettings::IniFormat);
+    ui::Preferences prefs(settings);
+    ui::ThemeManager theme;
+    editor::EditorSession session;
+    const QString notMedia = dir.filePath(QStringLiteral("notes.txt"));
+    {
+        QFile f(notMedia);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray(4096, '\0'));
+    }
+    ui::MainWindow w(session, prefs, theme);
+    QSignalSpy imported(&w, &ui::MainWindow::importFinished);
+    w.importMedia({notMedia, dir.filePath(QStringLiteral("missing.mp4"))});
+    QTRY_COMPARE_WITH_TIMEOUT(imported.count(), 2, 10000);
+    QCOMPARE(imported.at(0).front().toBool(), false);
+    QCOMPARE(imported.at(1).front().toBool(), false);
+    auto* bin = w.findChild<ui::MediaBinPanel*>(QStringLiteral("mediaBin"));
+    QCOMPARE(bin->count(), 0);
+    QVERIFY(!session.previewSourceLength().has_value());
 }
 
 QTEST_MAIN(UiTests)

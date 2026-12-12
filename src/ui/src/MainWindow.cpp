@@ -2,8 +2,10 @@
 
 #include "studio/core/Timecode.h"
 #include "studio/editor/EditorSession.h"
+#include "studio/media/Readers.h"
 #include "studio/ui/Dialogs.h"
 #include "studio/ui/Panels.h"
+#include "studio/ui/Preview.h"
 #include "studio/ui/Preferences.h"
 #include "studio/ui/Theme.h"
 #include "studio/ui/TimelineView.h"
@@ -13,13 +15,20 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDockWidget>
+#include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QStatusBar>
+#include <QThreadPool>
 #include <QUrl>
+
+#include <filesystem>
+#include <memory>
 
 namespace studio::ui {
 
@@ -45,7 +54,10 @@ MainWindow::MainWindow(editor::EditorSession& session, Preferences& prefs, Theme
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
 
-    setCentralWidget(new PreviewWidget(session_, theme_, this));
+    jobs_ = new QThreadPool(this);
+    jobs_->setMaxThreadCount(2);
+    preview_ = new PreviewWidget(session_, theme_, this);
+    setCentralWidget(preview_);
     createDocks();
     createMenus();
 
@@ -84,7 +96,10 @@ void MainWindow::createDocks() {
         docks_ << dock;
         return dock;
     };
-    makeDock(QStringLiteral("mediaBinDock"), tr("Media Bin"), new MediaBinPanel(this), Qt::LeftDockWidgetArea);
+    mediaBin_ = new MediaBinPanel(this);
+    connect(mediaBin_, &MediaBinPanel::importRequested, this, &MainWindow::chooseMediaToImport);
+    connect(mediaBin_, &MediaBinPanel::entryActivated, this, &MainWindow::activateMedia);
+    makeDock(QStringLiteral("mediaBinDock"), tr("Media Bin"), mediaBin_, Qt::LeftDockWidgetArea);
     makeDock(QStringLiteral("inspectorDock"), tr("Inspector"), new InspectorPanel(session_, this), Qt::RightDockWidgetArea);
     timeline_ = new TimelinePanel(session_, theme_, this);
     makeDock(QStringLiteral("timelineDock"), tr("Timeline"), timeline_, Qt::BottomDockWidgetArea);
@@ -120,7 +135,9 @@ void MainWindow::createMenus() {
     makePlannedAction(file, QStringLiteral("actionSaveAs"), tr("Save &As…"), tr("projects (Phase 6)"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)});
     file->addSeparator();
     makePlannedAction(file, QStringLiteral("actionNewRecording"), tr("New &Recording…"), tr("screen recording (Phase 3)"), {QKeySequence(Qt::CTRL | Qt::Key_R)});
-    makePlannedAction(file, QStringLiteral("actionImportMedia"), tr("&Import Media…"), tr("media import (Phase 6)"), {QKeySequence(Qt::CTRL | Qt::Key_I)});
+    QAction* importAction = makeAction(file, QStringLiteral("actionImportMedia"), tr("&Import Media…"), {QKeySequence(Qt::CTRL | Qt::Key_I)});
+    importAction->setStatusTip(tr("Add video or audio files to the media bin"));
+    connect(importAction, &QAction::triggered, this, &MainWindow::chooseMediaToImport);
     file->addSeparator();
     QAction* quit = makeAction(file, QStringLiteral("actionExit"), tr("E&xit"), {QKeySequence(Qt::CTRL | Qt::Key_Q)});
     connect(quit, &QAction::triggered, this, &QWidget::close);
@@ -188,7 +205,9 @@ void MainWindow::createMenus() {
     QAction* shortcuts = makeAction(help, QStringLiteral("actionShortcuts"), tr("&Keyboard Shortcuts"), {QKeySequence(Qt::Key_F1)});
     connect(shortcuts, &QAction::triggered, this, [this] { ShortcutsDialog(actions_, this).exec(); });
     QAction* diagnostics = makeAction(help, QStringLiteral("actionDiagnostics"), tr("&Diagnostics…"));
-    connect(diagnostics, &QAction::triggered, this, [this] { DiagnosticsDialog(prefs_, logFile_, this).exec(); });
+    connect(diagnostics, &QAction::triggered, this, [this] {
+        DiagnosticsDialog(prefs_, logFile_, preview_->rendererStatus(), this).exec();
+    });
     openLogs_ = makeAction(help, QStringLiteral("actionOpenLogsFolder"), tr("Open &Logs Folder"));
     openLogs_->setEnabled(false);
     connect(openLogs_, &QAction::triggered, this, [this] {
@@ -250,6 +269,159 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     prefs_.setWindowState(saveState(kLayoutVersion));
     prefs_.sync();
     event->accept();
+}
+
+MainWindow::~MainWindow() {
+    // Import jobs post results back to `this`; let running ones finish first.
+    jobs_->clear();
+    jobs_->waitForDone();
+}
+
+// ---------------------------------------------------------------- media import
+
+namespace {
+
+QString importErrorText(const Error& e) {
+    switch (e.code) {
+    case ErrorCode::NotFound: return QObject::tr("the file was not found");
+    case ErrorCode::Unsupported: return QObject::tr("it is not a supported video or audio file");
+    case ErrorCode::IoError: return QObject::tr("the file could not be read");
+    case ErrorCode::Cancelled: return QObject::tr("the import was cancelled");
+    default: return QObject::tr("an unexpected error occurred (see the log)");
+    }
+}
+
+std::filesystem::path toPath(const QString& path) {
+    return std::filesystem::path(path.toStdU16String());
+}
+
+// Length shown on the timeline: the video stream if it has one, else the container.
+std::optional<Duration> mediaLength(const media::MediaInfo& info) {
+    if (const auto* v = info.firstVideo(); v && v->duration) return v->duration;
+    return info.duration;
+}
+
+QString channelText(int channels) {
+    switch (channels) {
+    case 1: return QObject::tr("mono");
+    case 2: return QObject::tr("stereo");
+    default: return QObject::tr("%1 ch").arg(channels);
+    }
+}
+
+QString describeMedia(const media::MediaInfo& info, const FrameRate& displayRate) {
+    QStringList parts;
+    if (const auto len = mediaLength(info)) parts << QString::fromStdString(formatTimecode(*len, displayRate));
+    if (const auto* v = info.firstVideo()) {
+        QString video = QStringLiteral("%1×%2").arg(v->width).arg(v->height);
+        if (v->frameRate) {
+            const Rational fps = v->frameRate->framesPerSecond();
+            video += fps.den() == 1 ? QObject::tr(" · %1 fps").arg(fps.num())
+                                    : QObject::tr(" · %1 fps").arg(v->frameRate->approx(), 0, 'f', 3);
+        }
+        parts << video;
+    }
+    if (const auto* a = info.firstAudio()) {
+        parts << QObject::tr("%1 Hz %2").arg(a->sampleRate).arg(channelText(a->channels));
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
+QString mediaToolTip(const QString& path, const media::MediaInfo& info) {
+    QStringList lines{QDir::toNativeSeparators(path), QObject::tr("Container: %1").arg(QString::fromStdString(info.formatLongName))};
+    for (const auto& s : info.streams) {
+        QString line = QStringLiteral("#%1 %2: %3").arg(s.index).arg(QString::fromLatin1(media::toString(s.kind)),
+                                                                    QString::fromStdString(s.codecName));
+        if (s.kind == media::StreamKind::Video) {
+            line += QStringLiteral(" %1×%2 %3").arg(s.width).arg(s.height).arg(QString::fromStdString(s.pixelFormat));
+            if (s.attachedPicture) line += QObject::tr(" (cover art)");
+        } else if (s.kind == media::StreamKind::Audio) {
+            line += QStringLiteral(" %1 Hz %2 %3").arg(s.sampleRate).arg(channelText(s.channels), QString::fromStdString(s.sampleFormat));
+        }
+        lines << line;
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+}  // namespace
+
+void MainWindow::chooseMediaToImport() {
+    if (lastImportFolder_.isEmpty()) {
+        lastImportFolder_ = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    }
+    const QStringList files = QFileDialog::getOpenFileNames(
+        this, tr("Import Media"), lastImportFolder_,
+        tr("Video and audio files (*.mp4 *.m4v *.mov *.mkv *.webm *.avi *.wmv *.mts *.m2ts *.ts *.mpg *.mpeg "
+           "*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus);;All files (*)"));
+    if (files.isEmpty()) return;
+    lastImportFolder_ = QFileInfo(files.front()).absolutePath();
+    importMedia(files);
+}
+
+void MainWindow::importMedia(const QStringList& paths) {
+    for (const QString& path : paths) {
+        statusBar()->showMessage(tr("Importing %1…").arg(QFileInfo(path).fileName()));
+        jobs_->start([this, path] {
+            // Worker thread. `this` outlives the job: the destructor waits for jobs_.
+            auto probed = std::make_shared<Result<media::MediaInfo>>(media::probeMedia(toPath(path)));
+            QMetaObject::invokeMethod(this, [this, path, probed] { finishImport(path, *probed); }, Qt::QueuedConnection);
+        });
+    }
+}
+
+void MainWindow::finishImport(const QString& path, const Result<media::MediaInfo>& probed) {
+    const QString name = QFileInfo(path).fileName();
+    if (!probed.ok() || (!probed.value().firstVideo() && !probed.value().firstAudio())) {
+        const QString reason = probed.ok() ? tr("it has no video or audio") : importErrorText(probed.error());
+        qWarning("import failed for %s: %s", qPrintable(path),
+                 probed.ok() ? "no video or audio stream" : probed.error().message.c_str());
+        showStatusError(tr("Could not import %1: %2.").arg(name, reason));
+        emit importFinished(false);
+        return;
+    }
+    const media::MediaInfo& info = probed.value();
+    media_.push_back({path, info});
+    const int row = mediaBin_->addEntry(name, describeMedia(info, session_.frameRate()), mediaToolTip(path, info));
+    qInfo("imported %s: %s", qPrintable(path), qPrintable(describeMedia(info, session_.frameRate())));
+    statusBar()->showMessage(tr("Imported %1").arg(name), 4000);
+    activateMedia(row);
+    emit importFinished(true);
+}
+
+void MainWindow::activateMedia(int row) {
+    if (row < 0 || row >= static_cast<int>(media_.size())) return;
+    activeMedia_ = row;
+    mediaBin_->setCurrent(row);
+    const MediaEntry& entry = media_[static_cast<std::size_t>(row)];
+    const QString name = QFileInfo(entry.path).fileName();
+    const int activation = ++activation_;
+
+    session_.setPreviewSource(name, mediaLength(entry.info));
+    session_.setPlayhead(TimelineTime::origin());
+    timeline_->canvas()->zoomToFit();
+
+    preview_->setVideoSource(nullptr);
+    if (!entry.info.firstVideo()) {
+        preview_->setMessage(tr("Audio only\n%1\n(audio playback arrives with the next Phase 2 task)").arg(name));
+        emit previewSourceReady(true);
+        return;
+    }
+    preview_->setMessage(tr("Opening %1…").arg(name));
+    const QString path = entry.path;
+    jobs_->start([this, path, activation] {
+        auto opened = std::make_shared<Result<std::unique_ptr<media::VideoReader>>>(media::VideoReader::open(toPath(path)));
+        QMetaObject::invokeMethod(this, [this, activation, opened, path] {
+            if (activation != activation_) return;  // the user picked another file meanwhile
+            if (!opened->ok()) {
+                qWarning("cannot open %s for preview: %s", qPrintable(path), opened->error().message.c_str());
+                preview_->setMessage(tr("Cannot show %1\n%2").arg(QFileInfo(path).fileName(), importErrorText(opened->error())));
+                emit previewSourceReady(false);
+                return;
+            }
+            preview_->setVideoSource(std::move(*opened).value());
+            emit previewSourceReady(true);
+        }, Qt::QueuedConnection);
+    });
 }
 
 }  // namespace studio::ui

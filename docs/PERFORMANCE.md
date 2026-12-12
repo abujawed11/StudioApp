@@ -40,4 +40,17 @@ Numeric RAM/VRAM budgets will be set from Phase 2 measurements. None are invente
 
 ## Measurements
 
-None yet.
+### 2026-12-12: GPU adapters and preview device (Phase 2)
+
+Source: `studio_render_tests` (`Gpu.EnumeratesAdapters`, `Renderer.CreatesDeviceAndReportsAdapter`) and the UI test log.
+
+| DXGI preference | Adapter order |
+|---|---|
+| Default (Windows choice for the app) | Intel UHD Graphics 630 (128 MiB dedicated), NVIDIA GeForce GTX 1650 (3935 MiB), Microsoft Basic Render Driver |
+| High performance | GTX 1650, UHD 630, Basic Render Driver |
+| Minimum power | UHD 630, GTX 1650, Basic Render Driver |
+
+- **The preview D3D11 device runs on the Intel UHD 630**, feature level 11_1 (the default order puts the iGPU first). The internal panel is driven by the iGPU, so presenting there avoids a cross-adapter copy for the preview.
+- The preview swap chain is sized in physical pixels: a preview of about 726x380 logical pixels at 125% scaling gives a 908x475 swap chain.
+- Not yet measured: decode-to-present latency, CPU usage while scrubbing, cross-adapter transfer cost to NVENC, hardware decode. These come with playback (next task) and encode.
+- Software decode memory: 300 random video and audio seeks after warm-up gave 0 to 0.004 MiB private-memory growth (Debug and Release).

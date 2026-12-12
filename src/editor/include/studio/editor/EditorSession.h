@@ -33,8 +33,16 @@ public:
     void setPlayhead(core::TimelineTime t);
     void stepFrames(std::int64_t frames);
     void stepBy(core::Duration d);
-    // End of the edited content (latest marker), or time zero when empty.
+    // Start of the last frame of the content: the later of the latest marker and the
+    // last frame of the preview source. Time zero when empty.
     [[nodiscard]] core::TimelineTime contentEnd() const;
+
+    // Phase 2: the one imported file shown in the preview, mapped 1:1 onto the timeline
+    // from time zero. Not document data (no undo, not saved); clips arrive with the
+    // project model. An empty name clears it.
+    void setPreviewSource(const QString& name, std::optional<core::Duration> length);
+    [[nodiscard]] const QString& previewSourceName() const noexcept { return previewSourceName_; }
+    [[nodiscard]] std::optional<core::Duration> previewSourceLength() const noexcept { return previewSourceLength_; }
 
     [[nodiscard]] const core::MarkerSet& markers() const noexcept { return markers_; }
     [[nodiscard]] std::optional<core::MarkerId> selectedMarker() const noexcept { return selectedMarker_; }
@@ -58,6 +66,7 @@ signals:
     void markersChanged();
     void selectionChanged();
     void historyChanged();
+    void previewSourceChanged();
 
 private:
     void onHistoryChanged();
@@ -69,6 +78,8 @@ private:
     core::CommandHistory history_;
     std::optional<core::MarkerId> selectedMarker_;
     int nextMarkerNumber_ = 1;
+    QString previewSourceName_;
+    std::optional<core::Duration> previewSourceLength_;
 };
 
 }  // namespace studio::editor

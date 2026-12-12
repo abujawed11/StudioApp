@@ -1,10 +1,11 @@
 #pragma once
 
-// Preview, media bin and inspector panels.
+// Media bin and inspector panels. The preview is in Preview.h.
 
 #include <QWidget>
 
 class QLabel;
+class QListWidget;
 class QStackedWidget;
 
 namespace studio::editor {
@@ -15,28 +16,28 @@ namespace studio::ui {
 
 class ThemeManager;
 
-// Phase 1: shows the project canvas and playhead time. Real D3D11 video
-// rendering replaces the painted canvas in Phase 2 (ADR-002).
-class PreviewWidget final : public QWidget {
-    Q_OBJECT
-
-public:
-    PreviewWidget(editor::EditorSession& session, const ThemeManager& theme, QWidget* parent = nullptr);
-    QSize minimumSizeHint() const override;
-
-protected:
-    void paintEvent(QPaintEvent* event) override;
-
-private:
-    editor::EditorSession& session_;
-    const ThemeManager& theme_;
-};
-
+// Imported files (Phase 2: listed for this session only; saved with projects in Phase 6).
 class MediaBinPanel final : public QWidget {
     Q_OBJECT
 
 public:
     explicit MediaBinPanel(QWidget* parent = nullptr);
+
+    // Adds a row and returns its index.
+    int addEntry(const QString& title, const QString& details, const QString& toolTip);
+    // Selects a row without emitting entryActivated.
+    void setCurrent(int row);
+    [[nodiscard]] int count() const;
+    [[nodiscard]] int current() const;
+
+signals:
+    void importRequested();
+    // The user selected a row.
+    void entryActivated(int row);
+
+private:
+    QListWidget* list_;
+    QLabel* empty_;
 };
 
 class InspectorPanel final : public QWidget {

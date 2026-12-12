@@ -3,11 +3,13 @@
 find_package(FFMPEG REQUIRED)  # vcpkg's FindFFMPEG wrapper (share/ffmpeg)
 
 add_library(studio_media STATIC
+  include/studio/media/AsyncFrameReader.h
   include/studio/media/FfmpegBuildInfo.h
   include/studio/media/FfmpegLog.h
   include/studio/media/MediaInfo.h
   include/studio/media/Readers.h
   include/studio/media/TestPattern.h
+  src/AsyncFrameReader.cpp
   src/Ffmpeg.h
   src/Ffmpeg.cpp
   src/FfmpegBuildInfo.cpp

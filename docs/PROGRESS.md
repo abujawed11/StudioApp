@@ -97,20 +97,47 @@ Owner actions: Qt installed to `H:\Qt` with `Qt6_ROOT` set; VS configure restore
 - [x] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). The runtime license check is in `FfmpegBuild.IsLgplWithChosenFeatures`.
 - [x] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation (software decode; hardware decode later)
 - [ ] Bounded decode queue; audio-clock-driven playback (WASAPI output)
-- [ ] D3D11 swap chain in a native child HWND inside Qt (ADR-002 spike): resize, DPI, occlusion, fullscreen, docking
+- [~] D3D11 swap chain in a native child HWND inside Qt (ADR-002 spike). Done and tested: presenting, resize, physical-pixel sizing at 125%, HWND recreation. PENDING MANUAL VALIDATION: live DPI change, minimize/occlusion, docking around the preview. Fullscreen is not built yet
 - [ ] Test transform and text overlay through the same renderer offscreen and in the preview
 - [ ] Encode a short rendered fixture through an available encoder; capability discovery with runtime init checks
-- [ ] Hybrid GPU check (Intel UHD 630 + GTX 1650): which adapter, transfer cost (`PERFORMANCE.md`)
+- [~] Hybrid GPU check (Intel UHD 630 + GTX 1650): adapter order recorded, preview runs on the UHD 630 (`PERFORMANCE.md`). Transfer cost to NVENC is measured with encode
 
 ### Exit criteria
 
 Playback and seeking work for a small fixture set. Preview and export frames agree within defined
 tolerances. Resource usage stays bounded during repeated seeks. The memory part is met for the decoders (see the evidence above).
 
+### Import and GPU preview slice (done 2026-12-12)
+
+- **`studio_render`** (new, no Qt; D3D11, DXGI and d3dcompiler from the Windows SDK):
+  - `enumerateAdapters(preference)`.
+  - `Renderer`: a device on the Windows-preferred adapter, falling back to WARP. HLSL is compiled at start-up. BGRA picture upload. Letterboxed draw.
+  - `renderToMemory()` for offscreen output, using the same shaders.
+  - `SwapChainView` (flip model).
+- **`media::AsyncFrameReader`**: a decode thread with "latest request wins" (at most 1 waiting request), so the backlog is bounded while scrubbing.
+- **UI:**
+  - **File > Import Media (Ctrl+I)** and the **Media Bin** "Import Media…" button are now **enabled**. Several files can be picked at once. Each is probed on a worker thread (`QThreadPool`, waited for on close).
+  - The Media Bin lists each file with its length, size, fps and audio format; the tooltip lists every stream.
+  - Selecting a file makes it the preview source. Audio-only files show an "Audio only" message.
+  - Errors show in the status bar with a plain reason and go to the log.
+  - `PreviewWidget` hosts the D3D `VideoSurface`, or a painted placeholder page for messages.
+  - The timeline length comes from the file and is drawn as a bar with the file name. Scrubbing or stepping the playhead shows the real frame.
+  - Help > Diagnostics lists the GPU adapters, the high-performance GPU and the preview renderer.
+- **Not saved yet:** the Media Bin and the preview source live for the session only. Projects come in Phase 6, and there are no clips or editing yet.
+- **Evidence (2026-12-12):**
+  - Debug and Release: **68/68** CTest (37 core, 24 media, 5 render, 2 Qt executables; the UI suite now has 15 functions), no compiler warnings.
+  - The UI test imports a generated MP4 through `MainWindow`. It checks the Media Bin entry, the 1 s length, and the content end at frame 29. It scrubs to frames 15, 3, 29, 0 and 22 and confirms each frame drawn through D3D. Past the end it shows nothing, and it recovers afterwards.
+  - The swap chain is 908x475 physical pixels at 1.25 scaling, and the window resize test keeps presenting.
+  - Importing a non-media file and a missing file both fail cleanly with nothing added.
+  - The render pixel test checks green letterbox bars and red/blue halves; `fitRect` cases pass.
+  - Async scrubbing: 60 rapid requests were coalesced to 1 decode, and the answered frame matched its request.
+  - The Release app launches and exits with code 0.
+- **Owner check (manual):** run StudioApp, press Ctrl+I and pick a real video (for example a phone recording). Drag the playhead and use the arrow keys, resize the window, minimize and restore, and change Windows display scaling while it runs. Report anything that looks wrong.
+
 ### Next concrete task
 
-D3D11 preview in a native child HWND (ADR-002 spike). Playback needs a display, so this comes before the playback clock.
-- `studio_render` (new): a D3D11 device on a chosen adapter, a flip-model swap chain on a child HWND, and BGRA texture upload of a `VideoFrame`, drawn letterboxed at the right aspect ratio.
-- `PreviewWidget` hosts the child HWND and handles resize, DPI changes, occlusion and docking/undocking. It shows the frame at the playhead, using `VideoReader::frameAt`.
-- Media Bin → Import enabled for a single file (probe on a worker thread). The timeline length comes from the file, so the playhead scrubs real frames.
-- Record which adapter D3D11 picked on the hybrid laptop (Intel UHD 630 vs GTX 1650) in `PERFORMANCE.md`.
+Playback with audio as the clock (the "bounded decode queue; audio-clock playback" item):
+- WASAPI shared-mode output (`studio_audio`, new) fed by `AudioReader`. The audio device position is the master clock.
+- A video decode-ahead queue (bounded, a few frames) presenting the frame due at the audio clock time, dropping late frames and counting them.
+- Enable Playback > Play/Pause (Space). The playhead follows playback. Stop at the end.
+- Tests: the clock advances with the device position; the queue stays bounded; drift over a 10 s fixture is within ±1 frame. Manual: listen and watch for lip-sync on a real file.

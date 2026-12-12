@@ -90,6 +90,22 @@ including moving between monitors, and a full keyboard-only pass. Both need the 
 | FFmpeg warnings reach the app log sink as whole lines | ✅ | ✅ |
 | App launch, exit code 0 | — | ✅ |
 
+### 2026-12-12: Phase 2, import and D3D11 preview slice
+
+| Check | windows-debug | windows-release |
+|---|---|---|
+| Build, `/W4`, no warnings (new `studio_render`) | ✅ | ✅ |
+| `ctest`: 37 core + 24 media + 5 render + 2 Qt executables | ✅ 68/68 | ✅ 68/68 |
+| Offscreen D3D11 render: letterbox bars and picture colours by pixel readback; `fitRect` cases | ✅ | ✅ |
+| Adapters enumerated for Default, HighPerformance and MinimumPower; renderer on Intel UHD 630, FL 11_1 | ✅ | ✅ |
+| UI: import MP4 → Media Bin entry, 1 s length, content end frame 29; scrub to 5 frames → each drawn via D3D; past end → empty; recovery | ✅ | ✅ |
+| UI: swap chain at physical pixels (908x475 at DPR 1.25); window resize keeps presenting | ✅ | ✅ |
+| UI: non-media and missing files rejected, nothing added | ✅ | ✅ |
+| Async scrubbing: 60 requests → 1 decode (59 coalesced); answered frame matches its request | ✅ | ✅ |
+| App launch, exit code 0 | — | ✅ |
+
+PENDING MANUAL VALIDATION (owner): import a real camera or phone video; live DPI change; minimize and restore; docking around the preview.
+
 ## Manual Windows checks
 
 Tracked per phase in `docs/PROGRESS.md`. Hardware-dependent checks that cannot be done are

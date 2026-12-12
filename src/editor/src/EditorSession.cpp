@@ -37,7 +37,21 @@ void EditorSession::stepBy(Duration d) {
 }
 
 TimelineTime EditorSession::contentEnd() const {
-    return markers_.empty() ? TimelineTime::origin() : markers_.markers().back().time;
+    TimelineTime end = markers_.empty() ? TimelineTime::origin() : markers_.markers().back().time;
+    if (previewSourceLength_ && *previewSourceLength_ > Duration{}) {
+        const FrameIndex frames = frameAt(*previewSourceLength_, frameRate_, Rounding::Up);
+        const TimelineTime lastFrame = TimelineTime::fromOffset(frameStart(FrameIndex{frames.value - 1}, frameRate_));
+        end = std::max(end, lastFrame);
+    }
+    return end;
+}
+
+void EditorSession::setPreviewSource(const QString& name, std::optional<Duration> length) {
+    if (name.isEmpty()) length.reset();
+    if (name == previewSourceName_ && length == previewSourceLength_) return;
+    previewSourceName_ = name;
+    previewSourceLength_ = length;
+    emit previewSourceChanged();
 }
 
 void EditorSession::selectMarker(std::optional<MarkerId> id) {

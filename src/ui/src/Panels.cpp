@@ -2,11 +2,11 @@
 
 #include "studio/core/Timecode.h"
 #include "studio/editor/EditorSession.h"
-#include "studio/ui/Theme.h"
+
 
 #include <QFormLayout>
 #include <QLabel>
-#include <QPainter>
+#include <QListWidget>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -23,50 +23,6 @@ QString frameRateText(const FrameRate& rate) {
 }
 }  // namespace
 
-// ---------------------------------------------------------------- Preview
-
-PreviewWidget::PreviewWidget(editor::EditorSession& session, const ThemeManager& theme, QWidget* parent)
-    : QWidget(parent), session_(session), theme_(theme) {
-    setObjectName(QStringLiteral("preview"));
-    setAccessibleName(tr("Preview"));
-    setAttribute(Qt::WA_OpaquePaintEvent);
-    connect(&session_, &editor::EditorSession::playheadChanged, this, qOverload<>(&QWidget::update));
-    connect(&theme_, &ThemeManager::themeChanged, this, qOverload<>(&QWidget::update));
-}
-
-QSize PreviewWidget::minimumSizeHint() const {
-    return {320, 180};
-}
-
-void PreviewWidget::paintEvent(QPaintEvent*) {
-    QPainter p(this);
-    const bool dark = theme_.isDark();
-    p.fillRect(rect(), ThemeManager::canvasBackground(dark));
-
-    // Fit the project canvas aspect ratio with a margin.
-    const QSize canvas = session_.canvasSize();
-    const int margin = fontMetrics().height();
-    const QRect avail = rect().adjusted(margin, margin, -margin, -margin);
-    QSize fitted = canvas.scaled(avail.size(), Qt::KeepAspectRatio);
-    if (fitted.isEmpty()) return;
-    const QRect frame(avail.center() - QPoint(fitted.width() / 2, fitted.height() / 2), fitted);
-
-    p.fillRect(frame, Qt::black);
-    p.setPen(palette().color(QPalette::Mid));
-    p.drawRect(frame.adjusted(0, 0, -1, -1));
-
-    p.setPen(QColor(0x9a, 0x9f, 0xa8));
-    const QString info = tr("No media\n%1 × %2 · %3")
-                             .arg(canvas.width())
-                             .arg(canvas.height())
-                             .arg(frameRateText(session_.frameRate()));
-    p.drawText(frame, Qt::AlignCenter, info);
-
-    const QString tc = QString::fromStdString(formatTimecode(session_.playhead().sinceOrigin(), session_.frameRate()));
-    p.setPen(QColor(0xe3, 0xe5, 0xe8));
-    p.drawText(frame.adjusted(margin / 2, 0, 0, -margin / 2), Qt::AlignLeft | Qt::AlignBottom, tc);
-}
-
 // ---------------------------------------------------------------- Media bin
 
 MediaBinPanel::MediaBinPanel(QWidget* parent) : QWidget(parent) {
@@ -75,15 +31,51 @@ MediaBinPanel::MediaBinPanel(QWidget* parent) : QWidget(parent) {
 
     auto* import = new QPushButton(tr("Import Media…"), this);
     import->setObjectName(QStringLiteral("importMediaButton"));
-    import->setEnabled(false);
-    import->setToolTip(tr("Planned: media import arrives with the project model (Phase 6)."));
+    import->setToolTip(tr("Add video or audio files (Ctrl+I)"));
+    connect(import, &QPushButton::clicked, this, &MediaBinPanel::importRequested);
     layout->addWidget(import);
 
-    auto* empty = new QLabel(tr("No media yet.\nRecordings and imported files will appear here."), this);
-    empty->setAlignment(Qt::AlignCenter);
-    empty->setWordWrap(true);
-    empty->setForegroundRole(QPalette::PlaceholderText);
-    layout->addWidget(empty, 1);
+    list_ = new QListWidget(this);
+    list_->setObjectName(QStringLiteral("mediaList"));
+    list_->setAccessibleName(tr("Imported media"));
+    list_->setWordWrap(true);
+    list_->setTextElideMode(Qt::ElideMiddle);
+    list_->hide();
+    connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row >= 0) emit entryActivated(row);
+    });
+    layout->addWidget(list_, 1);
+
+    empty_ = new QLabel(tr("No media yet.\nImported files will appear here.\nRecordings arrive in Phase 3."), this);
+    empty_->setAlignment(Qt::AlignCenter);
+    empty_->setWordWrap(true);
+    empty_->setForegroundRole(QPalette::PlaceholderText);
+    layout->addWidget(empty_, 1);
+}
+
+int MediaBinPanel::addEntry(const QString& title, const QString& details, const QString& toolTip) {
+    auto* item = new QListWidgetItem(details.isEmpty() ? title : title + QLatin1Char('\n') + details);
+    item->setToolTip(toolTip);
+    {
+        const QSignalBlocker block(list_);
+        list_->addItem(item);
+    }
+    empty_->hide();
+    list_->show();
+    return list_->count() - 1;
+}
+
+void MediaBinPanel::setCurrent(int row) {
+    const QSignalBlocker block(list_);
+    list_->setCurrentRow(row);
+}
+
+int MediaBinPanel::count() const {
+    return list_->count();
+}
+
+int MediaBinPanel::current() const {
+    return list_->currentRow();
 }
 
 // ---------------------------------------------------------------- Inspector

@@ -32,6 +32,18 @@ target_link_libraries(studio_media_tests PRIVATE
 )
 gtest_discover_tests(studio_media_tests DISCOVERY_MODE PRE_TEST)
 
+# Renderer tests draw offscreen with D3D11 (hardware, or WARP if no GPU device can be created).
+add_executable(studio_render_tests
+  unit/render/render_test.cpp
+)
+target_link_libraries(studio_render_tests PRIVATE
+  studio::render
+  studio_build_flags
+  GTest::gtest
+  GTest::gtest_main
+)
+gtest_discover_tests(studio_render_tests DISCOVERY_MODE PRE_TEST)
+
 if(STUDIOAPP_BUILD_APP)
   # Qt Test suite for the editor session and widgets. Shows real windows briefly.
   function(studio_add_qt_test name)

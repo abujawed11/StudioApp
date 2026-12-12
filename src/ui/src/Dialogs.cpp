@@ -4,6 +4,7 @@
 #include "studio/ui/Theme.h"
 
 #include "studio/media/FfmpegBuildInfo.h"
+#include "studio/render/Gpu.h"
 
 #include <QAction>
 #include <QApplication>
@@ -115,7 +116,7 @@ ShortcutsDialog::ShortcutsDialog(const QList<QAction*>& actions, QWidget* parent
 
 // ---------------------------------------------------------------- Diagnostics
 
-QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile) {
+QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile, const QString& previewRenderer) {
     QStringList lines;
     lines << QStringLiteral("StudioApp %1").arg(QApplication::applicationVersion());
 #ifdef NDEBUG
@@ -146,6 +147,22 @@ QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile)
     }
     lines << QString();
 
+    // GPUs in the order Windows ranks them for this app; the preview uses the first one.
+    const auto describeAdapter = [](const studio::render::AdapterInfo& a) {
+        return QStringLiteral("%1 [%2, %3 MiB dedicated%4]")
+            .arg(QString::fromStdString(a.name), QString::fromLatin1(studio::render::vendorName(a.vendorId)))
+            .arg(a.dedicatedVideoMemory / (1024 * 1024))
+            .arg(a.software ? QStringLiteral(", software") : QString());
+    };
+    const auto adapters = studio::render::enumerateAdapters(studio::render::GpuPreference::Default);
+    lines << QStringLiteral("GPU adapters (Windows order for this app): %1").arg(adapters.size());
+    for (const auto& a : adapters) lines << QStringLiteral("  ") + describeAdapter(a);
+    const auto fast = studio::render::enumerateAdapters(studio::render::GpuPreference::HighPerformance);
+    if (!fast.empty()) lines << QStringLiteral("High-performance GPU: %1").arg(describeAdapter(fast.front()));
+    lines << QStringLiteral("Preview renderer: %1")
+                 .arg(previewRenderer.isEmpty() ? QStringLiteral("(not reported)") : previewRenderer);
+    lines << QString();
+
     const auto screens = QGuiApplication::screens();
     lines << QStringLiteral("Screens: %1").arg(screens.size());
     for (const QScreen* s : screens) {
@@ -163,13 +180,15 @@ QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile)
     return lines.join(QLatin1Char('\n'));
 }
 
-DiagnosticsDialog::DiagnosticsDialog(const Preferences& prefs, const QString& logFile, QWidget* parent) : QDialog(parent) {
+DiagnosticsDialog::DiagnosticsDialog(const Preferences& prefs, const QString& logFile, const QString& previewRenderer,
+                                     QWidget* parent)
+    : QDialog(parent) {
     setWindowTitle(tr("Diagnostics"));
     setObjectName(QStringLiteral("diagnosticsDialog"));
 
     auto* text = new QPlainTextEdit(this);
     text->setReadOnly(true);
-    text->setPlainText(buildDiagnosticsReport(prefs, logFile));
+    text->setPlainText(buildDiagnosticsReport(prefs, logFile, previewRenderer));
     text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);

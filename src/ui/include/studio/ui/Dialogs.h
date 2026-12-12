@@ -38,13 +38,16 @@ public:
 };
 
 // Technical information for bug reports. Contains no media or project content.
-[[nodiscard]] QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile);
+// previewRenderer: the preview GPU status line (PreviewWidget::rendererStatus), if known.
+[[nodiscard]] QString buildDiagnosticsReport(const Preferences& prefs, const QString& logFile,
+                                             const QString& previewRenderer = QString());
 
 class DiagnosticsDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    DiagnosticsDialog(const Preferences& prefs, const QString& logFile, QWidget* parent = nullptr);
+    DiagnosticsDialog(const Preferences& prefs, const QString& logFile, const QString& previewRenderer = QString(),
+                      QWidget* parent = nullptr);
 };
 
 }  // namespace studio::ui

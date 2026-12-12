@@ -48,6 +48,10 @@ TimelineCanvas::TimelineCanvas(editor::EditorSession& session, const ThemeManage
         emit viewChanged();
     });
     connect(&session_, &editor::EditorSession::selectionChanged, this, qOverload<>(&QWidget::update));
+    connect(&session_, &editor::EditorSession::previewSourceChanged, this, [this] {
+        update();
+        emit viewChanged();
+    });
     connect(&theme_, &ThemeManager::themeChanged, this, qOverload<>(&QWidget::update));
 }
 
@@ -159,11 +163,31 @@ void TimelineCanvas::paintEvent(QPaintEvent*) {
         }
     }
 
+    // Preview source (Phase 2: one file, from time zero).
+    if (const auto length = session_.previewSourceLength(); length && *length > Duration{}) {
+        const double x0 = viewport_.xFor(TimelineTime::origin());
+        const double x1 = viewport_.xFor(TimelineTime::fromOffset(*length));
+        const int barTop = ruler + fontMetrics().height() / 2;
+        const int barHeight = std::max(fontMetrics().height() * 2, (h - ruler) / 3);
+        const QRectF bar(QPointF(std::max(x0, -2.0), barTop), QPointF(std::min(x1, w + 2.0), barTop + barHeight));
+        if (bar.width() > 0) {
+            QColor fill = pal.color(QPalette::Highlight);
+            fill.setAlpha(dark ? 110 : 90);
+            p.fillRect(bar, fill);
+            p.setPen(pal.color(QPalette::Highlight));
+            p.drawRect(bar.adjusted(0, 0, -1, -1));
+            p.setPen(pal.color(QPalette::Text));
+            const QRectF textRect = bar.adjusted(fontMetrics().averageCharWidth(), 0, -fontMetrics().averageCharWidth(), 0);
+            p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+                       fontMetrics().elidedText(session_.previewSourceName(), Qt::ElideRight, static_cast<int>(textRect.width())));
+        }
+    }
+
     // Empty-state hint.
-    if (session_.markers().empty()) {
+    if (session_.markers().empty() && !session_.previewSourceLength()) {
         p.setPen(pal.color(QPalette::PlaceholderText));
         p.drawText(QRect(0, ruler, w, h - ruler), Qt::AlignCenter,
-                   tr("Empty timeline · press M to add a marker at the playhead"));
+                   tr("Empty timeline · import media (Ctrl+I) or press M to add a marker"));
     }
 
     // Markers.

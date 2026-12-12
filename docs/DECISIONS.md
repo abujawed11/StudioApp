@@ -23,7 +23,7 @@ and located through `Qt6_ROOT` (ADR-007). Licensing is open: see ADR-004 and `DE
 
 ## ADR-002 — D3D11 preview in a native child HWND hosted by Qt
 
-**Status:** Accepted, gated by a Phase 2 spike
+**Status:** Accepted, gated by a Phase 2 spike. Spike in progress (2026-12-12): see "Spike results" below.
 
 **Context.** Preview and export must share one GPU renderer (D3D11 + HLSL).
 The preview surface must handle resizing, DPI changes, occlusion and fullscreen.
@@ -37,6 +37,13 @@ are a separate presentation pass and never reach the export.
 Phase 2 must prove resize, 100%/125%/150%/200% DPI, minimize/occlusion, fullscreen and
 dock/undock behavior. If the spike fails, write a superseding ADR, for example rendering into a
 shared texture that Qt presents. Do not work around it silently.
+
+**Spike results so far (2026-12-12).**
+- Implemented as decided: `ui::VideoSurface` (`WA_NativeWindow` + `WA_PaintOnScreen`, `paintEngine()` returns null) and `render::SwapChainView` (FLIP_DISCARD, 2 BGRA buffers, `DXGI_MWA_NO_ALT_ENTER`). `Qt::AA_DontCreateNativeWidgetSiblings` is set so the docks stay non-native.
+- Proven by automated UI test: frames are presented into the child HWND, at physical-pixel size at 125% scaling; window resize resizes the swap chain and keeps presenting. `QEvent::WinIdChange` drops the swap chain so it is recreated on the new HWND. `DevicePixelRatioChange` triggers a resize. `DXGI_STATUS_OCCLUDED` is treated as "skip, draw on next expose".
+- Offscreen rendering (`Renderer::renderToMemory`) uses the same shaders. A pixel test checks the letterbox bars and picture colours.
+- **Airspace consequence seen:** Qt cannot paint over the surface, so text such as messages and the timecode lives on a separate placeholder page or in the status bar. Overlays inside the video will be drawn by the renderer, as decided.
+- **Still PENDING MANUAL VALIDATION:** live DPI change between 100%, 150% and 200%; minimize and restore; covering the window; dragging between monitors (only one monitor available); docking or undocking panels around the preview while a video shows; fullscreen (no fullscreen mode exists yet).
 
 ---
 
