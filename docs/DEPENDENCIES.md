@@ -22,8 +22,8 @@ installed or not yet verified on this machine.
 
 | Library | Version | Source | License | Shipped? | Status |
 |---|---|---|---|---|---|
-| Qt 6 (Core, Gui, Widgets) | 6.12.x (exact patch to record) | Official Qt Online Installer, MSVC 64-bit kit | LGPLv3 / GPL / commercial (per module) | Yes, as DLLs | **Pending owner install** |
-| GoogleTest | Resolved from the vcpkg baseline (record after first restore) | vcpkg `gtest` | BSD-3-Clause | No, tests only | **Pending first restore in VS** |
+| Qt 6 (Core, Gui, Widgets) | **6.12.1**, kit `msvc2022_64` at `H:\Qt\6.12.1\msvc2022_64` | Official Qt Online Installer (open-source). Only the MSVC 2022 64-bit kit is offered for 6.12.1; it links with the MSVC 14.52 / VS 2026 toolset (verified by build) | LGPLv3 / GPL / commercial (per module) | Yes, as DLLs | Installed 2026-12-12 |
+| GoogleTest | **1.18.0** | vcpkg `gtest` at the pinned baseline | BSD-3-Clause | No, tests only | Restored by VS configure 2026-12-12 |
 | FFmpeg libraries | — | To be chosen in Phase 2 (ADR-004) | LGPL configuration only | Yes | Not added |
 | nlohmann/json | — | vcpkg | MIT | Yes | Not added (Phase 6) |
 | spdlog | — | vcpkg | MIT | Yes | Not added (Phase 1) |
@@ -34,6 +34,10 @@ installed or not yet verified on this machine.
 |---|---|---|
 | `ffmpeg.exe` / `ffprobe.exe` on PATH (`C:\Path_Program`) | gyan.dev full build, 2024-05-02 git-71669f2ad5 | Independent probe/diagnostics only. GPL build: never linked or shipped (ADR-004) |
 | Python | 3.13 | Optional scripting; not required by the build |
+| `windeployqt` | Qt 6.12.1 | Post-build step on `StudioApp` copies the Qt DLLs and plugins next to the exe for development runs. Not a release packaging step |
+
+Qt modules currently deployed by `windeployqt` for the app: Core, Gui, Widgets, plus Network and Svg pulled in by
+plugins (TLS/network-information, SVG icon engine). Review this list in Phase 13 for packaging and licensing.
 
 ## Licensing inventory (open items before any distribution)
 

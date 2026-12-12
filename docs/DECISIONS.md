@@ -148,6 +148,10 @@ Code must choose a rounding direction at every conversion boundary.
   the default registry as a git registry at a fixed baseline commit.
 - Qt is not taken from vcpkg (plan §3: one owner per library). It comes from the official installer and is
   found through the `Qt6_ROOT` environment variable (standard CMake `find_package` behavior).
+  The Qt 6.12.1 installer offers only an **MSVC 2022 64-bit** kit. It is used with the VS 2026 toolset
+  (MSVC 14.52); both Debug and Release link and run (verified 2026-12-12). Move to an MSVC 2026 kit
+  if Qt ships one.
+- Development runs use a `windeployqt` post-build step to place the Qt runtime next to the exe.
 
 **Changes to the Visual Studio template.** The x86 presets were removed (x86 is out of scope). The
 `SegmentHeap.cmake` top-level include was removed because it depends on `VSINSTALLDIR` and would

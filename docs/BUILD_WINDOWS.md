@@ -57,8 +57,13 @@ adds Qt-aware debugging visualizers. It is not required; the CMake build finds Q
 3. Visual Studio runs CMake. On the first configure, Visual Studio's bundled vcpkg reads
    `vcpkg.json` and downloads/builds the declared libraries (currently GoogleTest) into
    `out/build/<preset>/vcpkg_installed`. This is project-local and takes a few minutes the first time.
-4. **Build → Build All**.
-5. **Test → Test Explorer → Run All**, or select `StudioApp.exe` as the startup item and run it.
+4. **Build → Build All**. A post-build `windeployqt` step copies the Qt DLLs next to `StudioApp.exe`.
+5. Run the app: in the startup-item dropdown next to the green ▶, choose **`StudioApp.exe (src\app\StudioApp.exe)`**,
+   then press **▶ / F5** (debug) or **Ctrl+F5** (no debugger).
+6. Run the tests: **Test → Test Explorer → Run All**.
+
+On the reference machine the Qt 6.12.1 installer offered only **MSVC 2022 64-bit**, so
+`Qt6_ROOT = H:\Qt\6.12.1\msvc2022_64`. It works with the VS 2026 compiler.
 
 ## 5. Build from a terminal (same presets)
 

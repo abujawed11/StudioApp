@@ -1,49 +1,50 @@
 # Progress
 
-## Active phase: 0 — Repository audit, toolchain and risk decisions
+## Phase 0 — Repository audit, toolchain and risk decisions: ✅ COMPLETE (2026-12-12)
 
-**Status:** IN PROGRESS. Blocked on owner actions (Qt install, first vcpkg restore).
+- **Source revision:** code verified at `b703193` ("Qt installed"). The Phase 0 evidence docs were updated afterwards.
+- **Environment:** VS 2026 Community 18.12, MSVC 14.52.37025, Windows SDK 10.0.26100, CMake 4.3.1, Ninja 1.13.2,
+  VS-bundled vcpkg (registry baseline `db20020a`), Qt 6.12.1 `msvc2022_64` (`H:\Qt`), GoogleTest 1.18.0.
+- **Implemented:**
+  - Repository audit. The VS template hello-world was replaced by `src/core`, `src/app` and `tests` (ADR-007).
+  - CMake targets `studio_core`, `StudioApp` and `studio_core_tests`. Presets `windows-debug` and `windows-release` (configure, build, test).
+  - vcpkg manifest + pinned registry. Dynamic CRT. `/W4 /permissive- /utf-8`.
+  - `studio::core::Rational` + `rescale()` (exact 128-bit intermediates, explicit rounding, overflow detection) with 10 GoogleTest cases.
+  - Minimal Qt Widgets window linked to the core. `windeployqt` post-build for development runs.
+  - `scripts/bootstrap.ps1` (check-only) and `scripts/build.ps1`.
+  - ADR-001…008. Dependency inventory, reference machine profile and initial targets.
+- **Commands executed:** `scripts\build.ps1 -Preset windows-debug`, `scripts\build.ps1 -Preset windows-release`. Launch and close of both exes.
+- **Automated results:** Debug 10/10 passed, Release 10/10 passed.
+- **Manual results:** the owner launched `StudioApp.exe` from Visual Studio (F5) successfully.
+- **Performance measurements:** none meaningful yet (idle working set ~53 MB Debug, ~40 MB Release).
+- **Pending / not verified:** DPI behavior at 100%/150%/200% (Phase 1 exit). The FFmpeg source is not chosen (Phase 2).
+- **Known limitations:** `windeployqt` deployment is for development only. MLT on MSVC was not tested (ADR-003 records this as a risk).
 
-### Repository audit (2026-12-12)
+### Owner-action log
 
-- Starting state: a Visual Studio 2026 "CMake Project" template (a console hello-world in
-  `StudioApp/`, x64/x86 presets), `IMPLEMENTATION_PLAN.md` and `.gitignore`. Nothing was reusable
-  beyond the CMake skeleton. The template was replaced by `src/core`, `src/app` and `tests` (ADR-007).
-- One prior commit: `3db8a7a gitignore file added`.
+- 2026-12-12: Qt 6.12.1 MSVC 2022 64-bit installed to `H:\Qt`. `Qt6_ROOT` set as a user environment variable.
+- 2026-12-12: Visual Studio configured `windows-debug` and `windows-release`, which restored GoogleTest through vcpkg.
 
-### Phase 0 checklist
+---
 
-- [x] Inspect repository and existing instructions
-- [x] Detect toolchain: VS 2026 18.12, MSVC 14.52, SDK 26100, CMake 4.3.1, Ninja 1.13.2, vcpkg, Git (see `DEPENDENCIES.md`)
-- [x] Pin the vcpkg registry baseline and the CRT/triplet/build flags
-- [x] ADRs 001–008: Qt Widgets, D3D11 child HWND, custom engine vs MLT, FFmpeg policy, recording container, time model, toolchain, install policy
-- [x] CMake targets: `studio_core` (static), `StudioApp` (Qt), `studio_core_tests` (GoogleTest + CTest)
-- [x] Presets `windows-debug` and `windows-release` (configure, build, test)
-- [x] `scripts/bootstrap.ps1` (check-only) and `scripts/build.ps1`
-- [x] Genuine core code + tests: `Rational`, `rescale` (ADR-006)
-- [x] Reference machine profile and initial performance targets (`PERFORMANCE.md`)
-- [x] Core library compiles with MSVC `/W4`, no warnings (scratch build; see `TESTING.md`)
-- [ ] **Owner:** install Qt 6.12 MSVC 64-bit and set `Qt6_ROOT` (`BUILD_WINDOWS.md` §3)
-- [ ] **Owner:** open the folder in VS and configure `windows-debug` (first vcpkg restore of GoogleTest)
-- [ ] `windows-debug` configure + build + `ctest` passes
-- [ ] `windows-release` configure + build + `ctest` passes
-- [ ] Qt window launches. Runtime Qt DLL deployment for local runs is solved and documented (windeployqt or PATH; decide after Qt is installed)
-- [ ] Record the exact Qt and GoogleTest versions in `DEPENDENCIES.md`
+## Active phase: 1 — Application shell and core foundations (not started)
 
-### Exit criteria (from the plan)
+### Scope (from the plan)
 
-A minimal C++/Qt window builds in Debug and Release on Windows. CTest runs a genuine small core
-test. Setup is documented and reproducible. Unknowns are recorded.
+- [ ] CMake targets and dependency boundaries for the shell
+- [ ] Strong time types on top of `Rational` (capture clock, timeline, source time, frame index, sample index), stable IDs, cancellation, error handling
+- [ ] Command-based undo/redo foundation. New/Open/Save command wiring (disabled until Phase 6 where needed, visibly)
+- [ ] Main window: media bin, preview placeholder, timeline area, inspector, menus, keyboard shortcuts
+- [ ] Preferences persisted separately from project content
+- [ ] Local rotating logging (spdlog via vcpkg, added to `vcpkg.json`; the owner restores it by configuring in VS)
+- [ ] DPI awareness, scalable layout, keyboard navigation, original visual style
 
-### Known unknowns / risks
+### Exit criteria
 
-- The Qt/D3D11 child-HWND behavior is unproven (Phase 2 spike, ADR-002).
-- On the hybrid Intel+NVIDIA laptop, cross-adapter capture→encode cost is unknown (`PERFORMANCE.md`).
-- The FFmpeg build source has not been chosen yet (Phase 2, ADR-004).
-- MLT on MSVC was not tested. ADR-003 records this as a risk, not a proven fact.
+The shell is usable at 100%, 150% and 200% scaling with no clipping of core controls. Time conversion tests cover
+fractional frame rates, negative and intermediate values, and long durations.
 
 ### Next concrete task
 
-After the owner installs Qt and sets `Qt6_ROOT`: run `scripts\build.ps1` for both presets, fix any
-issues, make `StudioApp.exe` runnable from VS (Qt DLLs), record versions, and close Phase 0. Then
-start Phase 1 (application shell, strong time types, IDs, errors, undo foundation, logging).
+Design the strong time types and ID types in `src/core`, with tests. Then build the main-window layout.
+Adding spdlog needs a `vcpkg.json` change, followed by an owner re-configure in VS (ADR-008).
