@@ -13,7 +13,11 @@ extern "C" {
 #include <libavutil/mathematics.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/samplefmt.h>
+#include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
 }
+
+#include "studio/media/MediaInfo.h"
 
 #include "studio/core/Cancellation.h"
 #include "studio/core/Rational.h"
@@ -57,6 +61,23 @@ struct PacketDeleter {
     void operator()(AVPacket* p) const noexcept { av_packet_free(&p); }
 };
 using PacketPtr = std::unique_ptr<AVPacket, PacketDeleter>;
+
+struct SwsDeleter {
+    void operator()(SwsContext* c) const noexcept { sws_free_context(&c); }
+};
+using SwsPtr = std::unique_ptr<SwsContext, SwsDeleter>;
+
+struct SwrDeleter {
+    void operator()(SwrContext* c) const noexcept { swr_free(&c); }
+};
+using SwrPtr = std::unique_ptr<SwrContext, SwrDeleter>;
+
+// `ticks` in `timeBase` as a Duration; nullopt for AV_NOPTS_VALUE, invalid time bases
+// and values that overflow (damaged files).
+[[nodiscard]] std::optional<core::Duration> durationOf(std::int64_t ticks, AVRational timeBase);
+
+// Stream description shared by probeMedia and the readers.
+[[nodiscard]] StreamInfo describeStream(const AVStream& s);
 
 // av_strerror text for an AVERROR code.
 [[nodiscard]] std::string errorText(int averror);

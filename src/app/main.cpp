@@ -1,5 +1,6 @@
 #include "studio/editor/EditorSession.h"
 #include "studio/logging/Logging.h"
+#include "studio/media/FfmpegLog.h"
 #include "studio/ui/MainWindow.h"
 #include "studio/ui/Preferences.h"
 #include "studio/ui/Theme.h"
@@ -47,6 +48,17 @@ int main(int argc, char* argv[]) {
 
     const auto logResult = studio::logging::initialize({logDirectory(), prefs.verboseLogging()});
     studio::logging::installQtMessageHandler();
+    // FFmpeg's own messages go through Qt's message handler into the same log file.
+    studio::media::setFfmpegLogVerbose(prefs.verboseLogging());
+    studio::media::routeFfmpegLog([](studio::media::FfmpegLogLevel level, std::string_view line) {
+        const QByteArray text = QByteArray("[ffmpeg] ") + QByteArray(line.data(), static_cast<qsizetype>(line.size()));
+        switch (level) {
+        case studio::media::FfmpegLogLevel::Error:
+        case studio::media::FfmpegLogLevel::Warning: qWarning("%s", text.constData()); break;
+        case studio::media::FfmpegLogLevel::Info: qInfo("%s", text.constData()); break;
+        case studio::media::FfmpegLogLevel::Debug: qDebug("%s", text.constData()); break;
+        }
+    });
     logStartup();
 
     studio::ui::ThemeManager theme;
@@ -59,6 +71,7 @@ int main(int argc, char* argv[]) {
     }
     QObject::connect(&window, &studio::ui::MainWindow::preferencesChanged, [&prefs] {
         studio::logging::setVerbose(prefs.verboseLogging());
+        studio::media::setFfmpegLogVerbose(prefs.verboseLogging());
         qInfo("preferences updated (verbose logging %s)", prefs.verboseLogging() ? "on" : "off");
     });
     window.show();

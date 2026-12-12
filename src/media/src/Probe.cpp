@@ -10,22 +10,7 @@ namespace {
 
 using core::Error;
 using core::ErrorCode;
-
-// Timestamps from damaged files can be absurd; treat values that overflow as unknown.
-std::optional<core::Duration> durationOf(std::int64_t ticks, AVRational timeBase) {
-    if (ticks == AV_NOPTS_VALUE) {
-        return std::nullopt;
-    }
-    const auto tb = detail::toRational(timeBase);
-    if (!tb) {
-        return std::nullopt;
-    }
-    try {
-        return core::Duration::fromTicks(ticks, *tb);
-    } catch (const std::exception&) {
-        return std::nullopt;
-    }
-}
+using detail::durationOf;
 
 StreamKind kindOf(AVMediaType type) {
     switch (type) {
@@ -40,7 +25,26 @@ StreamKind kindOf(AVMediaType type) {
 
 std::string nameOr(const char* s) { return s ? std::string(s) : std::string(); }
 
-StreamInfo describe(const AVStream& s) {
+}  // namespace
+
+namespace detail {
+
+std::optional<core::Duration> durationOf(std::int64_t ticks, AVRational timeBase) {
+    if (ticks == AV_NOPTS_VALUE) {
+        return std::nullopt;
+    }
+    const auto tb = toRational(timeBase);
+    if (!tb) {
+        return std::nullopt;
+    }
+    try {
+        return core::Duration::fromTicks(ticks, *tb);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+StreamInfo describeStream(const AVStream& s) {
     const AVCodecParameters& par = *s.codecpar;
     StreamInfo info;
     info.index = s.index;
@@ -75,7 +79,7 @@ StreamInfo describe(const AVStream& s) {
     return info;
 }
 
-}  // namespace
+}  // namespace detail
 
 const StreamInfo* MediaInfo::firstVideo() const noexcept {
     for (const auto& s : streams) {
@@ -149,7 +153,7 @@ core::Result<MediaInfo> probeMedia(const std::filesystem::path& path, const core
     info.bitRate = ctx->bit_rate;
     info.streams.reserve(ctx->nb_streams);
     for (unsigned i = 0; i < ctx->nb_streams; ++i) {
-        info.streams.push_back(describe(*ctx->streams[i]));
+        info.streams.push_back(detail::describeStream(*ctx->streams[i]));
     }
     return info;
 }

@@ -78,6 +78,18 @@ including moving between monitors, and a full keyboard-only pass. Both need the 
 | Generated MP4 (MPEG-4 + AAC) and MKV (29.97 fps) probe correctly; non-ASCII (Hindi) path; missing file → NotFound; zero-filled file → Unsupported; cancellation leaves no file; 50 repeated probes release the file | ✅ | ✅ |
 | App launch with the FFmpeg DLLs deployed, exit code 0 | — | ✅ |
 
+### 2026-12-12: Phase 2, software decode slice
+
+| Check | windows-debug | windows-release |
+|---|---|---|
+| Build, `/W4`, no warnings | ✅ | ✅ |
+| `ctest`: 37 core + 23 media + 2 Qt executables | ✅ 62/62 | ✅ 62/62 |
+| Video: 30/30 sequential frames exact by timestamp and by picture content; 108 random `frameAt` targets correct; forward steps ≤ 1 seek; past-the-end → NotFound, then recovers | ✅ | ✅ |
+| Audio: AAC 1 s → exactly 48000 samples; 440/880 Hz tones within 3%; 44.1 kHz mono resample; seek lands exactly on target (5 targets) | ✅ | ✅ |
+| Memory: 300 random video + audio seeks after warm-up → 0 MiB private-memory growth | ✅ | ✅ |
+| FFmpeg warnings reach the app log sink as whole lines | ✅ | ✅ |
+| App launch, exit code 0 | — | ✅ |
+
 ## Manual Windows checks
 
 Tracked per phase in `docs/PROGRESS.md`. Hardware-dependent checks that cannot be done are

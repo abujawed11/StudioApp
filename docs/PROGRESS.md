@@ -69,12 +69,33 @@ Owner actions: Qt installed to `H:\Qt` with `Qt6_ROOT` set; VS configure restore
   - Debug and Release: **50/50** CTest (37 core, 11 media, 2 Qt executables), no compiler warnings.
   - The runtime check reports `LGPL version 2.1 or later`, with no `--enable-gpl`, `--enable-nonfree` or `--enable-version3`. d3d11va, mediafoundation, nvenc, nvdec, libvpl, amf and zlib are all enabled.
   - The Release app launches and exits with code 0. The FFmpeg DLLs are deployed next to it.
-- **Follow-ups found:** FFmpeg prints its own log lines (AAC encoder statistics, probe warnings) to stderr. Route `av_log` into the spdlog log.
+- **Follow-up from the probe slice:** FFmpeg printed its own log lines to stderr. Fixed in the decode slice below.
+- **Decode slice (done 2026-12-12):**
+  - `VideoReader` and `AudioReader` (`studio/media/Readers.h`). Each owns its own demuxer and decoder (private `StreamDecoder`) and discards the other streams.
+  - Times are `SourceTime` flicks relative to the container start, so video and audio from one file line up.
+  - Video:
+    - `next()` returns frames in order.
+    - `frameAt(t)` is frame-accurate. It seeks to the keyframe at or before `t` and decodes forward. Small forward steps (≤ 2 s) decode without seeking, and the last returned frame is cached.
+    - Frames are converted to BGRA with the new `sws_scale_frame` API, which takes the colour properties from each frame. Optional output size.
+  - Audio: swresample to interleaved float at any rate and channel count. `seek(t)` trims so the next block starts exactly at `t`.
+  - Damaged packets are skipped and counted. Exceptions from absurd timestamps become `Internal` errors.
+  - `routeFfmpegLog()` and `setFfmpegLogVerbose()`. The app sends FFmpeg messages through Qt's handler into the spdlog file, with level following Preferences → verbose logging.
+- **Decode evidence:**
+  - Debug and Release: **62/62** CTest (37 core, 23 media, 2 Qt), no compiler warnings. The Release app launches and exits with code 0.
+  - Sequential decode of 30 frames: every timestamp is exact and every picture shows the expected frame. The moving bar's position encodes the frame number, and the test reads it back.
+  - Random-order `frameAt()` on a 90-frame file: all 108 targets (54 frame starts and 54 mid-frame times, including keyframe boundaries 29/30/31 and the last frame) return the right frame by timestamp and by picture content.
+  - 60 forward steps used at most one container seek.
+  - A past-the-end request gives NotFound, and the reader recovers afterwards.
+  - The AAC round trip returns exactly **48000** samples for 1 s at 48 kHz. Zero-crossing rates show 440 Hz and 880 Hz within 3%.
+  - Resampling to 44.1 kHz mono works. After an audio seek, the first sample is exactly at the target, for 5 targets.
+  - **Memory:** 300 random video and audio seeks after warm-up showed private memory growth of **0 MiB** (30684 KiB before and after; 168 container seeks).
+  - The first run of a freshly built test exe took about 7 s once (antivirus scan of the new binaries). Repeat runs take about 0.1 s.
+- **Not yet:** hardware decode (D3D11VA, NVDEC, QSV). Only software decode exists so far.
 
 ### Scope (from the plan)
 
-- [x] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). Features recorded. Runtime check of `avcodec_license()`/`avcodec_configuration()` is part of the next task.
-- [~] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation. **Probe done; decode next.**
+- [x] Choose the FFmpeg build source (vcpkg `ffmpeg` port with explicit LGPL features, ADR-004). The runtime license check is in `FfmpegBuild.IsLgplWithChosenFeatures`.
+- [x] Probe and decode via the FFmpeg libraries with RAII ownership and cancellation (software decode; hardware decode later)
 - [ ] Bounded decode queue; audio-clock-driven playback (WASAPI output)
 - [ ] D3D11 swap chain in a native child HWND inside Qt (ADR-002 spike): resize, DPI, occlusion, fullscreen, docking
 - [ ] Test transform and text overlay through the same renderer offscreen and in the preview
@@ -84,13 +105,12 @@ Owner actions: Qt installed to `H:\Qt` with `Qt6_ROOT` set; VS configure restore
 ### Exit criteria
 
 Playback and seeking work for a small fixture set. Preview and export frames agree within defined
-tolerances. Resource usage stays bounded during repeated seeks.
+tolerances. Resource usage stays bounded during repeated seeks. The memory part is met for the decoders (see the evidence above).
 
 ### Next concrete task
 
-Software decode in `studio_media`:
-- A `VideoDecoder`/`AudioDecoder` pair over one demuxer, returning frames with `SourceTime` timestamps (flicks).
-- Frame-accurate seek: seek to the previous keyframe, then decode forward to the target frame.
-- swscale conversion to BGRA, and swresample to float stereo.
-- Tests on generated fixtures: seek to frame N returns frame N (the test pattern encodes the frame number in the moving bar); the decoded audio sample count matches the duration; repeated seeks keep memory bounded.
-- Route `av_log` into spdlog through a callback installed by the app.
+D3D11 preview in a native child HWND (ADR-002 spike). Playback needs a display, so this comes before the playback clock.
+- `studio_render` (new): a D3D11 device on a chosen adapter, a flip-model swap chain on a child HWND, and BGRA texture upload of a `VideoFrame`, drawn letterboxed at the right aspect ratio.
+- `PreviewWidget` hosts the child HWND and handles resize, DPI changes, occlusion and docking/undocking. It shows the frame at the playhead, using `VideoReader::frameAt`.
+- Media Bin → Import enabled for a single file (probe on a worker thread). The timeline length comes from the file, so the playhead scrubs real frames.
+- Record which adapter D3D11 picked on the hybrid laptop (Intel UHD 630 vs GTX 1650) in `PERFORMANCE.md`.

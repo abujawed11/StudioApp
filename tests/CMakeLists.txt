@@ -21,6 +21,7 @@ gtest_discover_tests(studio_core_tests DISCOVERY_MODE PRE_TEST)
 
 # Media tests generate their fixtures at run time (writeTestPattern) in a temp folder.
 add_executable(studio_media_tests
+  unit/media/decode_test.cpp
   unit/media/media_test.cpp
 )
 target_link_libraries(studio_media_tests PRIVATE

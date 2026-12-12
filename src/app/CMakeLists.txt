@@ -6,6 +6,7 @@ target_compile_definitions(StudioApp PRIVATE STUDIOAPP_VERSION="${PROJECT_VERSIO
 target_link_libraries(StudioApp PRIVATE
   studio::ui
   studio::logging
+  studio::media
   studio_build_flags
 )
 
