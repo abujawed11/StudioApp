@@ -55,7 +55,7 @@ adds Qt-aware debugging visualizers. It is not required; the CMake build finds Q
 1. **File → Open → Folder…** and select the repository root.
 2. In the toolbar configuration dropdown choose **Windows x64 Debug** (`windows-debug`).
 3. Visual Studio runs CMake. On the first configure, Visual Studio's bundled vcpkg reads
-   `vcpkg.json` and downloads/builds the declared libraries (currently GoogleTest and spdlog with fmt) into
+   `vcpkg.json` and downloads/builds the declared libraries (currently FFmpeg, GoogleTest, and spdlog with fmt; see `NEW_PC_SETUP.md` for timings) into
    `out/build/<preset>/vcpkg_installed`. This is project-local and takes a few minutes the first time.
    **When `vcpkg.json` changes**, run **Project → Delete Cache and Reconfigure** for each preset you use.
 4. **Build → Build All**. A post-build `windeployqt` step copies the Qt DLLs next to `StudioApp.exe`.
